@@ -109,18 +109,13 @@ def grep_main(
     return 0
 
 
-def _print_data(
-    data: str | list[str] | list[tuple[str, int, int]] | None, *, out: TextIO
-) -> None:
+def _print_data(data: str | list[str] | None, *, out: TextIO) -> None:
     """Print only the values the daemon returned, never a local guess."""
     if isinstance(data, str):
         print(data, file=out)
     elif isinstance(data, list):
         for row in data:
-            if isinstance(row, str):
-                print(row, file=out)
-            else:
-                print(f"{row[0]} {row[1]} {row[2]}", file=out)
+            print(row, file=out)
 
 
 def _send(

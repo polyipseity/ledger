@@ -40,7 +40,7 @@ class Response(BaseModel):
     """One newline-terminated response from the daemon."""
 
     ok: bool
-    data: str | list[str] | list[tuple[str, int, int]] | None = None
+    data: str | list[str] | None = None
     error: str | None = None
 
 
@@ -133,7 +133,11 @@ def _dispatch(
     if request.op == "reverse_near":
         if request.value is None:
             return Response(ok=False, error="missing value")
-        return Response(ok=True, data=list(near_matches(request.value, state.values)))
+        rows, total = near_matches(request.value, state.values)
+        data = [f"{key} {percentage} {length}" for key, percentage, length in rows]
+        if total > len(rows):
+            data.append(f"total {total} shown {len(rows)}")
+        return Response(ok=True, data=data)
 
     if request.op == "set":
         if request.key is None or request.value is None:

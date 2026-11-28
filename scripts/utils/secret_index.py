@@ -80,15 +80,16 @@ def longest_common_substring(left: str, right: str) -> int:
 
 def near_matches(
     needle: str, values: Mapping[str, str], cap: int = 10
-) -> tuple[tuple[str, int, int], ...]:
+) -> tuple[tuple[tuple[str, int, int], ...], int]:
     """Score values against a needle by their longest contiguous shared run.
 
     Each row is `(key, floor percentage, value length)`, ordered by descending
-    percentage and then key, with at most `cap` rows. Needles and values under
-    eight characters are skipped; percentages use the needle's length.
+    percentage and then key, with at most `cap` rows. The second result is the
+    number of matches before the cap. Needles and values under eight characters
+    are skipped; percentages use the needle's length.
     """
     if len(needle) < _MIN_LENGTH:
-        return ()
+        return (), 0
     required = max(ceil(0.8 * len(needle)), min(6, len(needle)))
 
     ranked: list[tuple[int, str, int]] = []
@@ -102,4 +103,5 @@ def near_matches(
         ranked.append((-percentage, key, len(value)))
 
     ranked.sort()
-    return tuple((key, -negative, length) for negative, key, length in ranked[:cap])
+    rows = tuple((key, -negative, length) for negative, key, length in ranked[:cap])
+    return rows, len(ranked)

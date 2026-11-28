@@ -108,25 +108,26 @@ def test_near_match_threshold_at_each_length(
     needle = "a" * length
     below = "a" * (required - 1) + "z" * max(0, 8 - (required - 1))
     at = "a" * required + "z" * max(0, 8 - required)
-    assert secret_index.near_matches(needle, {"key": below}) == ()
-    expected = (("key", percentage, len(at)),) if length >= 8 else ()
+    assert secret_index.near_matches(needle, {"key": below}) == ((), 0)
+    expected = ((("key", percentage, len(at)),), 1) if length >= 8 else ((), 0)
     assert secret_index.near_matches(needle, {"key": at}) == expected
 
 
 def test_near_matches_ignore_short_needles() -> None:
     """A needle under eight characters never produces a near match."""
-    assert secret_index.near_matches("abcdefg", {"key": "abcdefgh"}) == ()
+    assert secret_index.near_matches("abcdefg", {"key": "abcdefgh"}) == ((), 0)
 
 
 def test_near_matches_ignore_short_values() -> None:
     """A value under eight characters is excluded even at a full-length match."""
-    assert secret_index.near_matches("abcdefgh", {"key": "abcdefg"}) == ()
+    assert secret_index.near_matches("abcdefgh", {"key": "abcdefg"}) == ((), 0)
 
 
 def test_near_match_percentage_floors() -> None:
     """A seven-of-eight match reports 87, never a rounded-up 88."""
     assert secret_index.near_matches("abcdefgh", {"key": "abcdefgz"}) == (
-        ("key", 87, 8),
+        (("key", 87, 8),),
+        1,
     )
 
 
@@ -138,9 +139,12 @@ def test_near_matches_sort_by_percentage_then_key() -> None:
         "22222222-2222-2222-2222-222222222222": "abcdefgy",
     }
     assert secret_index.near_matches("abcdefgh", values) == (
-        ("11111111-1111-1111-1111-111111111111", 100, 8),
-        ("22222222-2222-2222-2222-222222222222", 87, 8),
-        ("33333333-3333-3333-3333-333333333333", 87, 8),
+        (
+            ("11111111-1111-1111-1111-111111111111", 100, 8),
+            ("22222222-2222-2222-2222-222222222222", 87, 8),
+            ("33333333-3333-3333-3333-333333333333", 87, 8),
+        ),
+        3,
     )
 
 
@@ -150,7 +154,23 @@ def test_near_matches_cap_at_ten() -> None:
         f"00000000-0000-0000-0000-0000000000{index:02d}": "abcdefgh"
         for index in reversed(range(12))
     }
-    assert secret_index.near_matches("abcdefgh", values) == tuple(
+    rows, total = secret_index.near_matches("abcdefgh", values)
+    assert rows == tuple(
+        (f"00000000-0000-0000-0000-0000000000{index:02d}", 100, 8)
+        for index in range(10)
+    )
+    assert total == 12
+
+
+def test_near_matches_reports_total_before_cap() -> None:
+    """The matcher returns capped rows and the full match count."""
+    values = {
+        f"00000000-0000-0000-0000-0000000000{index:02d}": "abcdefgh"
+        for index in reversed(range(12))
+    }
+    rows, total = secret_index.near_matches("abcdefgh", values)
+    assert total == 12
+    assert rows == tuple(
         (f"00000000-0000-0000-0000-0000000000{index:02d}", 100, 8)
         for index in range(10)
     )

@@ -400,7 +400,7 @@ def test_reverse_returns_only_exact_key(
 def test_reverse_near_returns_key_score_and_length(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Near reverse uses the pure matcher and returns rows without values."""
+    """Near reverse returns rendered rows and no value."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
@@ -412,9 +412,31 @@ def test_reverse_near_returns_key_score_and_length(
             secretsd.Request(op="reverse_near", value="alpha-val")
         )
         assert response.ok is True, "near reverse should succeed"
-        assert response.data == [(FIRST_KEY, 100, len(FIRST_VALUE))], (
-            "near reverse should return key, percentage, and length"
+        assert response.data == [f"{FIRST_KEY} 100 {len(FIRST_VALUE)}"], (
+            "near reverse should return a rendered row"
         )
+
+
+def test_reverse_near_reports_total_when_truncated(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Near reverse appends one total line only when rows were capped."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    values = {
+        f"00000000-0000-0000-0000-0000000000{index:02d}": "abcdefgh"
+        for index in range(12)
+    }
+    runner = RecordingRunner(values)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        response = daemon.request(secretsd.Request(op="reverse_near", value="abcdefgh"))
+        assert response.ok is True, "near reverse should succeed"
+        assert response.data is not None
+        assert len(response.data) == 11
+        assert response.data[-1] == "total 12 shown 10"
 
 
 def test_socket_path_uses_runtime_directory_when_set(

@@ -202,16 +202,17 @@ def test_reverse_main_prints_only_keys(
     assert FIRST_VALUE not in printed
 
 
-def test_reverse_near_prints_key_score_and_length(
+def test_reverse_near_prints_rows_and_total(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Near reverse sends the near op and prints rows without values."""
-    response = secretsd.Response(ok=True, data=[(FIRST_KEY, 100, len(FIRST_VALUE))])
+    """Near reverse prints rendered rows, including the truncation total."""
+    row = f"{FIRST_KEY} 100 {len(FIRST_VALUE)}"
+    response = secretsd.Response(ok=True, data=[row, "total 12 shown 10"])
     with fake_daemon(monkeypatch, response) as daemon:
         assert secrets.reverse_main(FIRST_VALUE, near=True) == 0
         printed = capsys.readouterr().out
     assert daemon.received == [_wire("reverse_near", None, FIRST_VALUE)]
-    assert printed == f"{FIRST_KEY} 100 {len(FIRST_VALUE)}\n"
+    assert printed == f"{row}\ntotal 12 shown 10\n"
 
 
 def test_set_main_reads_value_from_stdin_not_argv(
