@@ -1,6 +1,6 @@
 # Personal ledger — agent instructions
 
-**Never write confidential data into this repository.** Journals and docs name payees and accounts by UUID placeholder, with generic names and example amounts; the real names, account numbers, and institutions live only in the encrypted `private.yaml.gpg`. Do not decrypt or print it unless the owner explicitly authorizes it.
+**Never write confidential data into this repository.** Journals and docs name payees and accounts by UUID placeholder, with generic names and example amounts; the real names, account numbers, and institutions live only in the SOPS-encrypted [secrets/mappings.yml](secrets/README.md). Agents read keys with `bun run secrets list`; values come from the owner-run daemon, never from a local decrypt.
 
 **Ask when a value is ambiguous; never invent an amount, a date, a payee, an account, or a tag value.**
 
@@ -12,6 +12,8 @@
 - `.agents/skills/` — task playbooks; read the matching `SKILL.md` in full before starting.
 - `.agents/instructions/` — rule files, loaded by the paths each one targets; indexed below.
 - `.github/workflows/`, `prek.toml` — CI and git hooks. `bun install` provisions Python dependencies, the managed hledger binary, and the hooks.
+
+Plans, specs, and design documents belong in session memory, not in a repository-relative `docs/` tree.
 
 ## Commands
 
@@ -69,7 +71,7 @@ Each row is `.agents/instructions/<name>.instructions.md`. `.agents/reference/` 
 - `developer-workflows` — script internals, tests, and hook invocation shapes.
 - `editing-guidelines` — ordering, the smallest safe edit, assertions, and the journal anti-patterns.
 - `git-commits` — commit types, message format, and the ledger transaction header.
-- `security` — confidential data, encryption, and UUID privacy.
+- `security` — confidential data, the SOPS custody boundary, and UUID privacy.
 - `skill-authoring` — the budgets, the section skeleton, and the one-rule-one-file boundary every skill obeys.
 - `transaction-format` — hledger syntax, status markers, alignment, assertions, and posting order.
 

@@ -20,7 +20,7 @@ This skill adds one `payee` declaration to a prelude file. What a journal's paye
 3. **Insert at the name's own byte-lexicographic place.** The declarations form one alphabetical block, so the new line goes between the two it sorts between; digits and `*`-masked names sort by those characters, and a UUID by its first hex digit rather than beside the person it names.
 4. **Add one line; ordering that is already broken is not this change's.** The insertion goes into its sorted position, `../../instructions/editing-guidelines.instructions.md` owns the ordering convention, and no neighbour is re-sorted to meet it. An inversion you notice is reported rather than repaired inside an unrelated edit, because restoring existing order is a change of its own. Nothing is reflowed, and no existing line is deleted or renamed as part of adding one.
 5. **One line per canonical name.** A second spelling of one merchant passes the check and splits every report that groups by payee; a printed variant reaches the declared name through an alias row in `../ingest/payee_mappings.yml`, never through a second declaration.
-6. **A confidential name is declared as its UUID.** The name never enters a prelude: the pair stays in `private.yaml`, the `payee` line carries the UUID alone, and the change is re-encrypted as `../../instructions/security.instructions.md` sets out.
+6. **A confidential name is declared as its UUID.** The name never enters a prelude: the pair stays in [secrets/mappings.yml](../../../secrets/README.md), the `payee` line carries the UUID alone, and the owner sets the pair through the daemon as `../../instructions/security.instructions.md` sets out.
 
 ## Procedure
 
@@ -32,7 +32,7 @@ This skill adds one `payee` declaration to a prelude file. What a journal's paye
 ## Stop and ask
 
 - The name fits two merchants, or one merchant is written two ways in the sources.
-- The name is confidential and `private.yaml` holds no UUID for it.
+- The name is confidential and the mapping holds no UUID for it.
 - The merchant already resolves through `../ingest/payee_mappings.yml` to a declared payee, so what is missing is the alias rather than the declaration.
 
 ## Worked example

@@ -134,6 +134,6 @@ Revenues are money earned.
 Many accounts use UUIDs as identifiers:
 
 - **Purpose**: keep account identifiers separate from confidential details
-- **Mapping**: `private.yaml` (encrypted as `private.yaml.gpg`) holds the UUID-to-string pairs
+- **Mapping**: [secrets/mappings.yml](../../secrets/README.md) holds the UUID-to-string pairs, encrypted by SOPS
 - **Example**: `assets:banks:<bank-uuid>` resolves to the real bank name through that mapping
 - **Usage**: the same UUID appears as a payee and as an account identifier throughout the journals
