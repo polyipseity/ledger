@@ -5,6 +5,7 @@ A personal double-entry ledger in [hledger](https://hledger.org) plain text: jou
 ## Prerequisites
 
 - **git**
+- **gpg** — signs commits and carries the PGP leg of the SOPS recipient; the owner unlocks it.
 - **bun** — runs every task here; `package.json` pins the version in its `packageManager` field.
 - **uv** with **Python 3.13 or newer** — runs the scripts and the test suite. `pyproject.toml` requires 3.13, and `uv sync` downloads a matching interpreter when none is installed.
 - **sops** — the owner needs it to create and rotate the encrypted mapping; agents reach the mapping through `bun run secrets`.
@@ -54,6 +55,8 @@ Markdown is linted by `markdownlint-cli2` and formatted by Prettier, configured 
 **`uv sync` did not finish.** It provisions the runtime dependencies and the dev group that `ruff`, `ty`, and `pytest` come from, so a partial sync fails the Python checks. Run `uv sync` by hand to see its error; `--locked` reproduces what CI installs from `uv.lock`.
 
 **`sops` is missing.** The owner needs it to create or rotate the mapping. Agents read keys with `bun run secrets` without calling `sops`, and value commands report a missing daemon instead of a missing binary.
+
+**`gpg` is locked.** The owner must unlock the keyring. Agents never import keys, unlock agents, or bypass the secrets daemon.
 
 **A value command exits 3 or 4.** Exit 3 means the daemon socket is missing or unreachable; exit 4 means the daemon is locked or expired. `bun run secrets status` reports the daemon state; only the owner can start it again with the decryption identity.
 

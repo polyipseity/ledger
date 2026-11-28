@@ -830,3 +830,16 @@ def test_payee_declarations_are_ordered_and_unique() -> None:
         "every prelude's `payee` declarations must be in strict byte order and unique",
         _payee_declaration_violations(),
     )
+
+
+def test_secrets_symlinks_exist() -> None:
+    """Both secrets modules have a direct human symlink with a relative target."""
+    expected = {"secrets": Path("secrets.py"), "secretsd": Path("secretsd.py")}
+    violations: list[str] = []
+    for name, target in expected.items():
+        link = REPO_ROOT / "scripts" / name
+        if not link.is_symlink():
+            violations.append(_relative(link) + ": missing symlink")
+        elif Path(os.readlink(link)) != target:
+            violations.append(_relative(link) + f": target is {os.readlink(link)}")
+    _check("secrets command symlinks", violations)
