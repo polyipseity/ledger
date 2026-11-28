@@ -28,6 +28,8 @@ Run `format` before `check`, since the second only reports what the first has al
 
 CI (`.github/workflows/ci.yml`) installs the same way, then runs `bun run test` and a build step that chains the full check, since there is nothing to compile.
 
+One pytest case is skipped on purpose: `test_repository_boundary_chain_is_complete`. `uv run --locked -m scripts.clopen verify --now 2026-11` reports 17 monthly boundary defects, so the test would fail on the current ledger. Keep the skip until migration is finished and the verifier reports no defects. The owner must remove the skip then; the skip is not a CI gate.
+
 [`AGENTS.md`](AGENTS.md) holds the full command table, one row per task, with guidance on when to reach for each.
 
 ## Where a transaction goes
