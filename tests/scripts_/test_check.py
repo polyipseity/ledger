@@ -106,7 +106,7 @@ async def test_check_main_runs_hledger_for_each_journal(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:
@@ -174,7 +174,7 @@ async def test_check_logs_skipped_when_skipped(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:
@@ -240,7 +240,7 @@ async def test_check_propagates_hledger_errors(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:
@@ -299,7 +299,7 @@ async def test_check_logs_processed_when_reported(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:
@@ -379,7 +379,7 @@ async def test_check_does_not_modify_journals(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:

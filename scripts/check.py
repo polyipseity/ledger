@@ -10,7 +10,7 @@ from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import wraps
-from logging import INFO, basicConfig, info
+from logging import INFO, basicConfig, getLogger
 from os import PathLike
 from sys import argv, exit
 from typing import final
@@ -25,6 +25,9 @@ from .utils.journals import find_monthly_journals, format_journal_list, run_hled
 
 """Public symbols exported by this module."""
 __all__ = ("Arguments", "main", "parser")
+
+"""Logger for informational messages from the check command."""
+logger = getLogger(__name__)
 
 """Tuple of hledger check subcommand names run against each journal."""
 _HLEDGER_CHECKS = (
@@ -73,11 +76,11 @@ async def main(args: Arguments) -> None:
     folder = get_ledger_folder()
 
     journals = await find_monthly_journals(folder, args.files)
-    info("journals:\n%s", format_journal_list(journals, max_items=8))
+    logger.info("journals:\n%s", format_journal_list(journals, max_items=8))
 
     async with JournalRunContext(Path(__file__), journals) as run:
         if run.skipped:
-            info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
+            logger.info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
 
         async def check_journal(journal: PathLike[str]) -> None:
             """Run the set of hledger checks for a single journal and record success.
@@ -94,7 +97,9 @@ async def main(args: Arguments) -> None:
 
         # Summarise processed journals for quick inspection
         if run.reported:
-            info("processed:\n%s", format_journal_list(run.reported, max_items=8))
+            logger.info(
+                "processed:\n%s", format_journal_list(run.reported, max_items=8)
+            )
 
     exit(0)
 

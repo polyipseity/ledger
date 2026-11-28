@@ -392,7 +392,7 @@ async def test_main_check_exits_with_1(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:
@@ -457,7 +457,7 @@ async def test_main_reports_processed_when_reported(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:
@@ -518,7 +518,7 @@ async def test_format_main_logs_skipped_when_skipped(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:
@@ -586,7 +586,7 @@ async def test_main_check_with_no_unformatted(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:
@@ -693,7 +693,7 @@ async def test_format_main_includes_hledger_failure_reason(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:

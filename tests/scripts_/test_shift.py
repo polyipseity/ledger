@@ -258,7 +258,7 @@ async def test_shift_logs_skipped_when_skipped(
 
         async def __aexit__(
             self,
-            exc_type: type | None,
+            exc_type: type[BaseException] | None,
             exc: BaseException | None,
             tb: TracebackType | None,
         ) -> bool:

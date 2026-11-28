@@ -10,7 +10,7 @@ from argparse import ArgumentParser, Namespace
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import wraps
-from logging import INFO, basicConfig, info
+from logging import INFO, basicConfig, getLogger
 from os import PathLike
 from sys import argv, exit
 from typing import final
@@ -23,6 +23,9 @@ from .utils.journals import find_all_journals
 
 """Public symbols exported by this module."""
 __all__ = ("Arguments", "main", "parser")
+
+"""Logger for informational messages from the replace command."""
+logger = getLogger(__name__)
 
 
 @final
@@ -59,7 +62,7 @@ async def main(args: Arguments) -> None:
     folder = get_ledger_folder()
 
     journals = await find_all_journals(folder)
-    info(f"journals: {', '.join(map(str, journals))}")
+    logger.info(f"journals: {', '.join(map(str, journals))}")
 
     async def replace_in_journal(journal: PathLike[str]) -> None:
         """Perform find-and-replace for a single journal file using ``updater``."""
