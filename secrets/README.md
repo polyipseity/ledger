@@ -17,10 +17,10 @@ The migration is one-off and manual. Decrypt the old mapping yourself, flatten i
 Encrypt the flattened file yourself:
 
 ```bash
-sops encrypt \
-  --config .sops.yaml \
+sops --config .sops.yaml encrypt \
   --age age19swk9khuy2t2t7z6u5j7krj87l2t6t5m9wk7r7dnp6p4xcwz9ucq8zlxp7 \
   --pgp F45098829935F40E47717018FBA5C89B3E700B7339A67CD0E1AD1361C25E7CFD \
+  --filename-override secrets/mappings.yml \
   --input-type yaml \
   --output-type yaml \
   --output secrets/mappings.yml \
