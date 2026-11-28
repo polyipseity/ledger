@@ -7,7 +7,7 @@ from os import PathLike
 from anyio import Path
 
 """Public symbols exported by this module."""
-__all__ = ("get_script_folder", "get_ledger_folder", "file_update_if_changed")
+__all__ = ("file_update_if_changed", "get_ledger_folder", "get_script_folder")
 
 
 def _ensure_single_trailing_newline(text: str) -> str:

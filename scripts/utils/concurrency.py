@@ -68,7 +68,8 @@ async def gather_and_raise(*awaitables: Awaitable[object]) -> None:
                 tg.soonify(_await)(awaitable)
     except BaseExceptionGroup as eg:
         errs.extend(eg.exceptions)
-    except BaseException as e:
+    # Task failures arrive grouped; the rest are setup errors and interrupts.
+    except (GeneratorExit, KeyboardInterrupt, SystemExit, TypeError, ValueError) as e:
         errs.append(e)
 
     if errs:

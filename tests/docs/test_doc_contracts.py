@@ -26,8 +26,9 @@ from io import StringIO
 from os import PathLike
 from pathlib import Path
 
-from pydantic import BaseModel, RootModel
+from pydantic import BaseModel, RootModel, ValidationError
 from pydantic_yaml import parse_yaml_raw_as
+from ruamel.yaml.error import YAMLError
 
 from scripts import clopen
 
@@ -441,7 +442,7 @@ def _payee_mapping_violations(text: str) -> list[str]:
     """Return every mapping whose target no prelude declares or that maps to itself."""
     try:
         mappings = parse_yaml_raw_as(RootModel[dict[str, list[str]]], text).root
-    except Exception as error:
+    except (ValidationError, YAMLError) as error:
         return _unparseable(error)
     declared = _declared_payees()
     violations: list[str] = []
@@ -458,7 +459,7 @@ def _id_mapping_violations(text: str) -> list[str]:
     """Return every defect in one payee id-mapping document's shape."""
     try:
         mappings = parse_yaml_raw_as(_IdentifierMappings, text).root
-    except Exception as error:
+    except (ValidationError, YAMLError) as error:
         return _unparseable(error)
     violations: list[str] = []
     for payee, ordering in sorted(mappings.items()):

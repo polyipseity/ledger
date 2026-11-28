@@ -6,7 +6,7 @@ marking journals as processed, evicting stale or malformed entries, and the
 behaviour of :class:`~scripts.utils.cache.JournalRunContext`.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from json import JSONDecodeError
 from os import PathLike, fspath, path
@@ -44,7 +44,7 @@ async def test_journal_run_context_skipped_non_file_entry_replaced(
     initial_cache = cmod.CacheModel(root={})
     key = await cmod.script_key_from(script_path)
     entry = cmod.ScriptEntryModel()
-    entry.last_access = datetime.now(timezone.utc)
+    entry.last_access = datetime.now(UTC)
     # compute the journal hash so __aenter__ will consider it 'skipped'
     h = await cmod.journal_hash(j1)
     # intentionally use a simple namespace instead of a FileEntryModel to simulate a malformed entry that might exist in older cache versions; it has a 'hash' attribute but is not a valid FileEntryModel
@@ -94,7 +94,7 @@ async def test_read_write_roundtrip(
     cache = cmod.CacheModel(root={})
     # Create a script entry
     s_entry = cmod.ScriptEntryModel()
-    s_entry.last_access = datetime.now(timezone.utc)
+    s_entry.last_access = datetime.now(UTC)
     cache.root["script@abc"] = s_entry
 
     await cmod.write_script_cache(cache)
@@ -314,7 +314,7 @@ async def test_should_skip_and_mark_journal_processed(
 
 def test_evict_old_scripts_and_malformed_entries() -> None:
     """evict_old_scripts removes stale scripts and malformed entries as documented."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     old = now - timedelta(days=90)
     cache = cmod.CacheModel(root={})
 
@@ -339,7 +339,7 @@ def test_evict_old_scripts_and_malformed_entries() -> None:
 
 def test_evict_respects_separate_durations() -> None:
     """Eviction should respect separate script- and file-age thresholds."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     old = now - timedelta(days=90)
     cache = cmod.CacheModel(root={})
 
@@ -440,10 +440,10 @@ async def test_journal_run_context_basic(
     initial_cache = cmod.CacheModel(root={})
     key = await cmod.script_key_from(script_path)
     entry = cmod.ScriptEntryModel()
-    entry.last_access = datetime.now(timezone.utc)
+    entry.last_access = datetime.now(UTC)
     entry.files[fspath(j1)] = cmod.FileEntryModel(
         hash=await cmod.journal_hash(j1),
-        last_success=datetime.now(timezone.utc),
+        last_success=datetime.now(UTC),
     )
     initial_cache.root[key] = entry
     await cmod.write_script_cache(initial_cache)
@@ -499,7 +499,6 @@ async def test_script_key_from_wrapped_exception(
 
         def __init__(self, _p: PathLike[str]) -> None:
             """Construct the BadPath (no-op)."""
-            pass
 
         async def open(self, *args: object, **kwargs: object) -> None:
             """Raise a runtime error when open is called to simulate failure."""
@@ -553,7 +552,7 @@ def test_evict_removes_non_script_entry() -> None:
 
 def test_evict_handles_malformed_timestamps_and_file_entries() -> None:
     """Malformed last_access timestamps and last_success values should be handled and entries removed."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cache = cmod.CacheModel(root={})
 
     # Script with a malformed last_access (not a datetime) should be removed
@@ -572,12 +571,10 @@ def test_evict_handles_malformed_timestamps_and_file_entries() -> None:
 
         @override
         def timestamp(self) -> float:
-            """Raise an exception when asked for a timestamp to simulate broken tz handling."""
-            raise Exception("boom")
+            """Raise a ValueError when asked for a timestamp to simulate broken tz handling."""
+            raise ValueError("boom")
 
-    s2.files["a"] = cmod.FileEntryModel(
-        hash="x", last_success=BadDatetime.now(timezone.utc)
-    )
+    s2.files["a"] = cmod.FileEntryModel(hash="x", last_success=BadDatetime.now(UTC))
     cache.root["s2@x"] = s2
 
     cmod.evict_old_scripts(cache)
@@ -755,7 +752,7 @@ async def test_should_skip_journal_returns_false_when_journal_missing(
     cache = cmod.CacheModel(root={})
     key = await cmod.script_key_from(script_path)
     entry = cmod.ScriptEntryModel()
-    entry.last_access = datetime.now(timezone.utc)
+    entry.last_access = datetime.now(UTC)
     entry.files[fspath(j)] = cmod.FileEntryModel(hash="deadbeef", last_success=None)
     cache.root[key] = entry
     await cmod.write_script_cache(cache)
@@ -782,10 +779,10 @@ async def test_should_skip_journal_returns_false_when_no_file_entry(
     cache = cmod.CacheModel(root={})
     key = await cmod.script_key_from(script_path)
     entry = cmod.ScriptEntryModel()
-    entry.last_access = datetime.now(timezone.utc)
+    entry.last_access = datetime.now(UTC)
     # include a different file so the mapping is not empty but lacks j
     entry.files[fspath(Path(tmp_path) / "other.journal")] = cmod.FileEntryModel(
-        hash="x", last_success=datetime.now(timezone.utc)
+        hash="x", last_success=datetime.now(UTC)
     )
     cache.root[key] = entry
     await cmod.write_script_cache(cache)
@@ -796,7 +793,7 @@ async def test_should_skip_journal_returns_false_when_no_file_entry(
 
 def test_evict_removes_files_with_no_last_success() -> None:
     """File entries with ``last_success`` of ``None`` should be removed by eviction."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cache = cmod.CacheModel(root={})
     s = cmod.ScriptEntryModel()
     s.last_access = now
@@ -825,8 +822,8 @@ async def test_journal_run_context_updates_last_success_for_skipped(
     initial_cache = cmod.CacheModel(root={})
     key = await cmod.script_key_from(script_path)
     entry = cmod.ScriptEntryModel()
-    entry.last_access = datetime.now(timezone.utc)
-    old = datetime.now(timezone.utc) - timedelta(days=90)
+    entry.last_access = datetime.now(UTC)
+    old = datetime.now(UTC) - timedelta(days=90)
     entry.files[fspath(j)] = cmod.FileEntryModel(
         hash=await cmod.journal_hash(j), last_success=old
     )

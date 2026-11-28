@@ -104,7 +104,7 @@ async def test_run_hledger_handles_process_exit(
     monkeypatch.setattr(hmod, "run_process", fake_run_process_bad)
 
     with caplog.at_level(logging.ERROR):
-        with pytest.raises(Exception):
+        with pytest.raises(hmod.HledgerRunError):
             await hmod.run_hledger("somefile", "print", raise_on_error=True)
         # stderr should be logged
         assert "fa27ffae-770c-48b3-a232-ad63b23a9415" in caplog.text

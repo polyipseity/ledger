@@ -14,7 +14,9 @@ import runpy
 import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Coroutine
+from contextlib import suppress
 from os import PathLike
+from types import TracebackType
 from typing import Literal, ParamSpec, Protocol, Self, cast, overload, override
 
 import asyncer
@@ -68,7 +70,10 @@ class AsyncFileBase(ABC):
 
     @abstractmethod
     async def __aexit__(
-        self, exc_type: type | None, exc: BaseException | None, tb: object | None
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
     ) -> bool:
         """Exit the async context; return False to indicate no special handling."""
         ...
@@ -178,7 +183,7 @@ def async_file_factory() -> AsyncFileFactory:
             @override
             async def truncate(self) -> None:
                 """No-op truncate implementation for tests."""
-                return None
+                return
 
             @override
             async def __aenter__(self) -> Self:
@@ -188,9 +193,9 @@ def async_file_factory() -> AsyncFileFactory:
             @override
             async def __aexit__(
                 self,
-                exc_type: type | None,
+                exc_type: type[BaseException] | None,
                 exc: BaseException | None,
-                tb: object | None,
+                tb: TracebackType | None,
             ) -> bool:
                 """Async context manager exit: no special cleanup performed."""
                 return False
@@ -236,7 +241,7 @@ def async_file_factory() -> AsyncFileFactory:
             @override
             async def truncate(self) -> None:
                 """No-op truncate implementation for in-memory file used in tests."""
-                return None
+                return
 
             @override
             async def __aenter__(self) -> Self:
@@ -246,9 +251,9 @@ def async_file_factory() -> AsyncFileFactory:
             @override
             async def __aexit__(
                 self,
-                exc_type: type | None,
+                exc_type: type[BaseException] | None,
                 exc: BaseException | None,
-                tb: object | None,
+                tb: TracebackType | None,
             ) -> bool:
                 """Async context manager exit: no special cleanup performed."""
                 return False
@@ -272,12 +277,10 @@ def async_file_factory() -> AsyncFileFactory:
     @overload
     def factory(kind: Literal["disk"], arg: PathLike[str]) -> AsyncPathBase:
         """Overload: disk-backed factory callable (stub)."""
-        ...
 
     @overload
     def factory(kind: Literal["memory"], arg: str) -> AsyncPathBase:
         """Overload: in-memory factory callable (stub)."""
-        ...
 
     def factory(
         kind: Literal["disk", "memory"], arg: PathLike[str] | str
@@ -361,12 +364,10 @@ def run_module_helper(monkeypatch: pytest.MonkeyPatch) -> RunModuleHelper:
 
                 def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> None:
                     """Wrapper that closes the coroutine from the async function."""
-                    try:
+                    # A non-coroutine result has no close method; ignore that case.
+                    with suppress(AttributeError, TypeError):
                         coro = async_func(*args, **kwargs)
                         coro.close()
-                    except Exception:
-                        # If coro isn't a coroutine or close fails, ignore the error.
-                        pass
 
                 return wrapper
 
