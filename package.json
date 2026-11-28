@@ -27,6 +27,7 @@
     "format:py": "uv run --locked ruff check --fix && uv run --locked ruff format && uv run --locked ty check",
     "hledger:install": "bun run scripts/install-hledger.mjs",
     "prepare": "(uv sync || true) && (bun run hledger:install || true) && bun x --package if-ci -- if-not-ci prek install",
+    "secrets": "uv run --locked -m scripts.secrets",
     "test": "bun run test:py",
     "test:py": "uv run --locked pytest"
   },

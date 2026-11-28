@@ -1,0 +1,389 @@
+#!/usr/bin/env python
+"""Agent-facing command surface for the encrypted key mapping.
+
+Keys are readable without any identity because SOPS leaves YAML keys in
+plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
+call ``sops``. Value-dependent commands speak one JSON line at a time to the
+owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
+identity themselves. A locked daemon makes all of them exit 4 with one line
+that tells the agent to wait for the owner.
+
+``migrate`` is owner-run. It flattens a nested source mapping, encrypts the
+flat file through ``sops encrypt`` with the recipients selected by
+``.sops.yaml``, and refuses to overwrite an existing mapping.
+"""
+
+import re
+import socket as socket_module
+import sys
+from argparse import ArgumentParser, Namespace
+from collections.abc import Callable, Sequence
+from os import PathLike, fspath
+from pathlib import Path
+from socket import SOCK_STREAM, socket
+from subprocess import CalledProcessError, run
+from tempfile import TemporaryDirectory
+from time import monotonic
+from typing import TextIO, cast
+
+from pydantic import BaseModel, Field
+from pydantic_yaml import parse_yaml_raw_as
+from ruamel.yaml.error import YAMLError
+
+from . import secretsd
+from .utils.secret_index import flatten_code_words, read_keys
+
+"""Public symbols exported by this module."""
+__all__ = (
+    "MAPPING_FILE",
+    "daemon_main",
+    "get_main",
+    "grep_main",
+    "list_main",
+    "main",
+    "migrate_main",
+    "parser",
+    "reverse_main",
+    "set_main",
+    "status_main",
+    "unset_main",
+)
+
+"""Tracked encrypted mapping, whose keys are readable without an identity."""
+MAPPING_FILE = Path(__file__).resolve().parents[1] / "secrets" / "mappings.yml"
+
+"""Exact refusal printed when the daemon has expired or been locked."""
+LOCKED_LINE = (
+    "Mapping is locked. Pause and wait for the owner to restart scripts.secrets daemon."
+)
+
+"""Typeshed omits the POSIX-only constant on Windows; this command runs on POSIX."""
+_AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
+
+
+class _KeyGroup(BaseModel):
+    """One SOPS key group, holding recipients for each age and PGP leg."""
+
+    age: list[str] = Field(default_factory=list)
+    pgp: list[str] = Field(default_factory=list)
+
+
+class _CreationRule(BaseModel):
+    """A SOPS creation rule, selected here by its path regex."""
+
+    path_regex: str | None = None
+    key_groups: list[_KeyGroup] = Field(default_factory=list)
+
+
+class _Config(BaseModel):
+    """The parts of `.sops.yaml` needed to choose encryption recipients."""
+
+    creation_rules: list[_CreationRule] = Field(default_factory=list)
+
+
+def _run_sops(args: list[str], input: str | None = None) -> str:
+    """Run sops with UTF-8 text streams and return its stdout."""
+    completed = run(
+        args,
+        input=input,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=True,
+    )
+    return completed.stdout
+
+
+def _print_error(message: str) -> None:
+    """Write one error line to stderr."""
+    print(f"error: {message}", file=sys.stderr)
+
+
+def list_main(file: PathLike[str] | None = None, *, out: TextIO | None = None) -> int:
+    """Print every UUID key in the encrypted mapping, one per line."""
+    stream = sys.stdout if out is None else out
+    source = MAPPING_FILE if file is None else file
+    try:
+        text = Path(source).read_text(encoding="utf-8")
+    except OSError as exc:
+        _print_error(str(exc))
+        return 3
+    for key in read_keys(text):
+        print(key, file=stream)
+    return 0
+
+
+def grep_main(
+    pattern: str,
+    file: PathLike[str] | None = None,
+    *,
+    out: TextIO | None = None,
+) -> int:
+    """Print only the mapping keys whose names match a regex."""
+    stream = sys.stdout if out is None else out
+    try:
+        expression = re.compile(pattern)
+    except re.error as exc:
+        _print_error(str(exc))
+        return 2
+    source = MAPPING_FILE if file is None else file
+    try:
+        text = Path(source).read_text(encoding="utf-8")
+    except OSError as exc:
+        _print_error(str(exc))
+        return 3
+    for key in read_keys(text):
+        if expression.search(key):
+            print(key, file=stream)
+    return 0
+
+
+def _print_data(
+    data: str | list[str] | list[tuple[str, int, int]] | None, *, out: TextIO
+) -> None:
+    """Print only the values the daemon returned, never a local guess."""
+    if isinstance(data, str):
+        print(data, file=out)
+    elif isinstance(data, list):
+        for row in data:
+            if isinstance(row, str):
+                print(row, file=out)
+            else:
+                print(f"{row[0]} {row[1]} {row[2]}", file=out)
+
+
+def _send(
+    request: secretsd.Request,
+    *,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Send one newline-terminated request and print the daemon's answer."""
+    stream = sys.stdout if out is None else out
+    address = secretsd.socket_path() if path is None else path
+    try:
+        with socket(_AF_UNIX, SOCK_STREAM) as client:
+            client.connect(fspath(address))
+            client.sendall((request.model_dump_json() + "\n").encode("utf-8"))
+            raw = b""
+            while not raw.endswith(b"\n"):
+                chunk = client.recv(4096)
+                if not chunk:
+                    raise ConnectionError("daemon closed the connection")
+                raw += chunk
+    except OSError as exc:
+        _print_error(str(exc))
+        return 3
+    response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
+    if response.error == "locked":
+        print(LOCKED_LINE, file=stream)
+        return 4
+    if not response.ok:
+        _print_error(str(response.error))
+        return 1
+    _print_data(response.data, out=stream)
+    return 0
+
+
+def get_main(
+    key: str,
+    *,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Print the one value the daemon holds for an exact key."""
+    return _send(secretsd.Request(op="get", key=key), path=path, out=out)
+
+
+def reverse_main(
+    value: str,
+    *,
+    near: bool = False,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Print the keys matching a value exactly or by near score."""
+    op = "reverse_near" if near else "reverse"
+    return _send(secretsd.Request(op=op, value=value), path=path, out=out)
+
+
+def set_main(
+    key: str,
+    *,
+    stdin: TextIO | None = None,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Set one value, read from stdin rather than from argv."""
+    source = sys.stdin if stdin is None else stdin
+    value = source.readline().rstrip("\n")
+    return _send(secretsd.Request(op="set", key=key, value=value), path=path, out=out)
+
+
+def unset_main(
+    key: str,
+    *,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Remove one key through the daemon."""
+    return _send(secretsd.Request(op="unset", key=key), path=path, out=out)
+
+
+def status_main(*, path: PathLike[str] | None = None, out: TextIO | None = None) -> int:
+    """Print the daemon's own unlock status."""
+    return _send(secretsd.Request(op="status"), path=path, out=out)
+
+
+def _recipients(root: PathLike[str]) -> tuple[str, str]:
+    """Return comma-separated age recipients and PGP fingerprints from config."""
+    config_path = Path(root) / ".sops.yaml"
+    config = parse_yaml_raw_as(_Config, config_path.read_text(encoding="utf-8"))
+    rule = next(
+        (
+            candidate
+            for candidate in config.creation_rules
+            if candidate.path_regex
+            and re.search(candidate.path_regex, "secrets/mappings.yml")
+        ),
+        None,
+    )
+    if rule is None or not rule.key_groups:
+        raise ValueError("no SOPS creation rule for secrets/mappings.yml")
+    group = rule.key_groups[0]
+    if not group.age or not group.pgp:
+        raise ValueError("SOPS creation rule needs age and pgp recipients")
+    return ",".join(group.age), ",".join(group.pgp)
+
+
+def migrate_main(
+    source: PathLike[str],
+    *,
+    root: PathLike[str] | None = None,
+    runner: Callable[..., str] = _run_sops,
+    out: TextIO | None = None,
+) -> int:
+    """Flatten a nested source and encrypt it once, printing only the key count."""
+    stream = sys.stdout if out is None else out
+    base = MAPPING_FILE.parent.parent if root is None else Path(root)
+    target = base / "secrets" / "mappings.yml"
+    config_path = base / ".sops.yaml"
+    try:
+        if target.exists():
+            raise FileExistsError(f"refusing to overwrite {fspath(target)}")
+        text = Path(source).read_text(encoding="utf-8")
+        # pydantic_yaml's TypeVar is BaseModel-bound, but its TypeAdapter path
+        # accepts a plain container type. The cast changes no runtime argument.
+        document = cast(
+            "dict[str, object]",
+            parse_yaml_raw_as(cast("type[BaseModel]", dict[str, object]), text),
+        )
+        flat = flatten_code_words(document)
+        age, pgp = _recipients(base)
+        with TemporaryDirectory(prefix="secrets-migrate-", dir=fspath(base)) as temp:
+            plaintext = Path(temp) / "plaintext.yml"
+            plaintext.write_text(
+                "".join(f"{key}: {value}\n" for key, value in flat.items()),
+                encoding="utf-8",
+            )
+            runner(
+                [
+                    "sops",
+                    "encrypt",
+                    "--config",
+                    fspath(config_path),
+                    "--age",
+                    age,
+                    "--pgp",
+                    pgp,
+                    "--input-type",
+                    "yaml",
+                    "--output-type",
+                    "yaml",
+                    "--output",
+                    fspath(target),
+                    fspath(plaintext),
+                ]
+            )
+    except (CalledProcessError, OSError, TypeError, ValueError, YAMLError) as exc:
+        _print_error(str(exc))
+        return 3
+    print(len(flat), file=stream)
+    return 0
+
+
+def daemon_main(
+    *,
+    path: PathLike[str] | None = None,
+    file: PathLike[str] = MAPPING_FILE,
+    runner: Callable[..., str] = _run_sops,
+    clock: Callable[[], float] = monotonic,
+) -> int:
+    """Serve the owner-started daemon until it is stopped."""
+    address = secretsd.socket_path() if path is None else path
+    secretsd.serve(path=address, file=file, runner=runner, clock=clock)
+    return 0
+
+
+def parser() -> ArgumentParser:
+    """Build the parser with one required command and no value arguments for set."""
+    command_parser = ArgumentParser(
+        prog="secrets", description="read and change the decrypted key mapping"
+    )
+    subcommands = command_parser.add_subparsers(dest="command", required=True)
+    subcommands.add_parser("list", help="print every key without decrypting")
+    grep = subcommands.add_parser("grep", help="filter key names by regex")
+    grep.add_argument("pattern", help="regex matched against key names only")
+    get = subcommands.add_parser("get", help="print one value through the daemon")
+    get.add_argument("key", help="exact UUID key")
+    reverse = subcommands.add_parser("reverse", help="find keys for a known value")
+    reverse.add_argument("value", help="value to match")
+    reverse.add_argument("--near", action="store_true", help="score close values")
+    set_command = subcommands.add_parser("set", help="set a value from stdin")
+    set_command.add_argument("key", help="exact UUID key")
+    unset = subcommands.add_parser("unset", help="remove one key")
+    unset.add_argument("key", help="exact UUID key")
+    subcommands.add_parser("status", help="print the daemon's status")
+    migrate = subcommands.add_parser(
+        "migrate", help="owner-run: flatten and encrypt a source mapping"
+    )
+    migrate.add_argument("source", help="nested YAML source file")
+    subcommands.add_parser("daemon", help="owner-run: serve decrypted values")
+    return command_parser
+
+
+def main(argv: Sequence[str]) -> int:
+    """Parse one command line and return its exit code."""
+    try:
+        args: Namespace = parser().parse_args(argv)
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 2
+    command = args.command
+    if command == "list":
+        return list_main()
+    if command == "grep":
+        return grep_main(args.pattern)
+    if command == "get":
+        return get_main(args.key)
+    if command == "reverse":
+        return reverse_main(args.value, near=args.near)
+    if command == "set":
+        return set_main(args.key)
+    if command == "unset":
+        return unset_main(args.key)
+    if command == "status":
+        return status_main()
+    if command == "migrate":
+        return migrate_main(args.source)
+    if command == "daemon":
+        return daemon_main()
+    return 2
+
+
+def __main__() -> None:
+    """Run the command from sys.argv and exit with its code."""
+    raise SystemExit(main(sys.argv[1:]))
+
+
+if __name__ == "__main__":
+    __main__()
