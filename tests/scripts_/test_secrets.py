@@ -2,7 +2,7 @@
 
 Fixtures use UUID-shaped keys, ``ENC[...]`` placeholders, and synthetic
 values. Nothing here decrypts real data, encrypts real data, or inspects
-``private.yaml``.
+``secrets/mappings.yml``.
 """
 
 import socket as socket_module
