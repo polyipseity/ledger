@@ -14,8 +14,8 @@ import runpy
 import sys
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Coroutine
-from os import PathLike, fspath
-from typing import Literal, ParamSpec, Protocol, Self, overload, override
+from os import PathLike
+from typing import Literal, ParamSpec, Protocol, Self, cast, overload, override
 
 import asyncer
 import pytest
@@ -304,7 +304,7 @@ def async_file_factory() -> AsyncFileFactory:
         if kind == "disk":
             if not isinstance(arg, PathLike):
                 raise TypeError("disk factory requires a os.PathLike")
-            return DiskAsyncFilePath(fspath(arg))
+            return DiskAsyncFilePath(cast(PathLike[str], arg))
         if kind == "memory":
             if not isinstance(arg, str):
                 raise TypeError("memory factory requires initial text")
