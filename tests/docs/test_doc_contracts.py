@@ -28,6 +28,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, RootModel, ValidationError
 from pydantic_yaml import parse_yaml_raw_as
+from pytest import MonkeyPatch
 from ruamel.yaml.error import YAMLError
 
 from scripts import clopen
@@ -102,7 +103,14 @@ _INGEST_TOKEN = re.compile(r"ingest-[a-z][a-z0-9-]*")
 _CELL_PUNCTUATION = "`*_()[],.;:'\""
 
 """The link prefixes that name no repository path."""
-_PATH_EXEMPT_PREFIXES = ("#", "http://", "https://", "mailto:")
+_PATH_EXEMPT_PREFIXES = (
+    "#",
+    "http://",
+    "https://",
+    "mailto:",
+    "scripts/utils/__pycache__/",
+    "sources/output/",
+)
 
 """Characters that make an inline-code span a placeholder rather than a path."""
 _PLACEHOLDER = set("<>*?{}~$|\\")
@@ -769,6 +777,23 @@ def test_document_paths_resolve() -> None:
             for violation in _path_violations(document)
         ],
     )
+
+
+def test_runtime_path_exemptions_do_not_exempt_tracked_paths(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Let the two runtime paths pass while a missing tracked path still fails."""
+    monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", Path(tmp_path))
+    document = Path(tmp_path) / "probe.md"
+    document.write_text(
+        "`scripts/utils/__pycache__/cache.cache.json`\n"
+        "`sources/output/`\n"
+        "`definitely/missing/file.txt`\n"
+    )
+    violations = _path_violations(document)
+    assert len(violations) == 1
+    assert "definitely/missing/file.txt" in violations[0]
 
 
 def test_ingest_tokens_name_skill_directories() -> None:
