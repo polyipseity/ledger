@@ -55,7 +55,7 @@ Markdown is linted by `markdownlint-cli2` and formatted by Prettier, configured 
 
 **`sops` is missing.** The owner needs it to create or rotate the mapping. Agents read keys with `bun run secrets` without calling `sops`, and value commands report a missing daemon instead of a missing binary.
 
-**A value command exits 4.** The owner's daemon is missing, locked, or expired. `bun run secrets status` reports its state; only the owner can start it again with the decryption identity.
+**A value command exits 3 or 4.** Exit 3 means the daemon socket is missing or unreachable; exit 4 means the daemon is locked or expired. `bun run secrets status` reports the daemon state; only the owner can start it again with the decryption identity.
 
 **A task cannot find `bun`, `uv`, or `sops`.** Every task reads `PATH`. `command -v bun uv sops` names the ones your shell resolves.
 
