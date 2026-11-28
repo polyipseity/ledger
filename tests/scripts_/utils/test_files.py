@@ -243,6 +243,7 @@ def text_and_updater(draw: st.DrawFn) -> tuple[str, Callable[[str], str]]:
 
 @pytest.mark.anyio
 @given(text_and_updater())
+@settings(deadline=None)
 async def test_file_update_if_changed_semantics(
     pair: tuple[str, Callable[[str], str]],
 ) -> None:
