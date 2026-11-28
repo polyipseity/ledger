@@ -220,7 +220,7 @@ include ../../../preludes/self.journal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -36.00 HKD
     expenses:food and drinks:dining                                                    ; food_or_drink: spaghetti bolognese
 
-2023-10-16 (5700386463, 2f474e88-33c3-4bfc-81f2-90114cd86e07, 231016130948) 20b484a5-3c01-42f3-875c-e95509b3de22  ; activity: eating, eating: lunch, time: 13:09:53, timezone: UTC+08:00
+2023-10-16 (5700386463, 231016130948) 20b484a5-3c01-42f3-875c-e95509b3de22  ; activity: eating, eating: lunch, time: 13:09:53, timezone: UTC+08:00
     equity:friends                       -28.50 HKD
     expenses:food and drinks:dining                  ; food_or_drink: BBQ pork · red sausage with rice
 

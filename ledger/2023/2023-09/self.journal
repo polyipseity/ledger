@@ -60,7 +60,7 @@ include ../../../preludes/self.journal
     assets:special:vouchers:Consumption Voucher Scheme (Hong Kong)      -31.50 HKD
     expenses:food and drinks:dining                                                 ; food_or_drink: BBQ pork with rice, food_or_drink: iced coffee
 
-2023-09-05 (HD12390501259646) McDonald's  ; ANSON 32cfcdb0-3d42-4517-b501-6d1d3aa05d17 05SEP, activity: eating, eating: dinner, time: 23:15:00, timezone: UTC+08:00
+2023-09-05 (HD12390501259646) McDonald's  ; ANSON HD12390501259646 05SEP, activity: eating, eating: dinner, time: 23:15:00, timezone: UTC+08:00
     assets:banks:eb3a5344-9cdb-471f-a489-ea8981329cd6:HKD savings      -39.00 HKD
     expenses:food and drinks:dining                                                ; food_or_drink: Big Mac, food_or_drink: cold Fanta, food_or_drink: medium-sized fries
 
