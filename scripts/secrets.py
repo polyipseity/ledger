@@ -5,8 +5,8 @@ Keys are readable without any identity because SOPS leaves YAML keys in
 plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
 call ``sops``. Value-dependent commands speak one JSON line at a time to the
 owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
-identity themselves. A missing socket exits 3 and a locked daemon exits 4;
-both print one pause line that tells the agent to wait for the owner.
+identity themselves. A missing socket exits 3 and a locked daemon exits 4.
+Both print `PAUSE_LINE`, which tells the agent to wait for the owner.
 """
 
 import re
@@ -42,9 +42,10 @@ __all__ = (
 """Tracked encrypted mapping, whose keys are readable without an identity."""
 MAPPING_FILE = Path(__file__).resolve().parents[1] / "secrets" / "mappings.yml"
 
-"""Exact refusal printed when the daemon has expired or been locked."""
-LOCKED_LINE = (
-    "Mapping is locked. Pause and wait for the owner to restart scripts.secrets daemon."
+"""Exact refusal printed when values are unavailable."""
+PAUSE_LINE = (
+    "Values are unavailable. Pause and wait for the owner to start "
+    "or restart scripts.secrets daemon."
 )
 
 """Typeshed omits the POSIX-only constant on Windows; this command runs on POSIX."""
@@ -141,12 +142,12 @@ def _send(
                 if not chunk:
                     raise ConnectionError("daemon closed the connection")
                 raw += chunk
-    except OSError as exc:
-        _print_error(str(exc))
+    except OSError:
+        print(PAUSE_LINE, file=stream)
         return 3
     response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
     if response.error == "locked":
-        print(LOCKED_LINE, file=stream)
+        print(PAUSE_LINE, file=stream)
         return 4
     if not response.ok:
         _print_error(str(response.error))

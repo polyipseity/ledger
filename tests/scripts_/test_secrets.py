@@ -39,9 +39,10 @@ FIRST_VALUE = "alpha-value-0001"
 """Synthetic value for the second key."""
 SECOND_VALUE = "bravo-value-0002"
 
-"""Exact line printed when the daemon refuses every operation."""
-LOCKED_LINE = (
-    "Mapping is locked. Pause and wait for the owner to restart scripts.secrets daemon."
+"""Exact pause line printed for unavailable values."""
+PAUSE_LINE = (
+    "Values are unavailable. Pause and wait for the owner to start "
+    "or restart scripts.secrets daemon."
 )
 
 """Typeshed omits the POSIX-only constant on Windows; these tests run on POSIX."""
@@ -267,19 +268,21 @@ def test_locked_response_exits_four_with_exact_line(
         with fake_daemon(monkeypatch, secretsd.Response(ok=False, error="locked")):
             assert call() == 4
             captured = capsys.readouterr()
-            assert captured.out == f"{LOCKED_LINE}\n"
+            assert captured.out == f"{secrets.PAUSE_LINE}\n"
             assert captured.err == ""
 
 
-def test_absent_daemon_exits_three(
+def test_absent_daemon_exits_three_with_pause_line(
     tmp_path: PathLike[str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A socket that cannot be reached is an IO failure with code 3."""
+    """A socket that cannot be reached is an IO failure with code 3 and one pause line."""
     monkeypatch.setattr(secretsd, "socket_path", lambda: Path(tmp_path) / "absent")
     assert secrets.get_main(FIRST_KEY) == 3
-    assert capsys.readouterr().out == ""
+    captured = capsys.readouterr()
+    assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    assert captured.err == ""
 
 
 def test_daemon_main_calls_serve_with_cli_dependencies(

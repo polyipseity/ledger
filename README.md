@@ -37,7 +37,7 @@ CI (`.github/workflows/ci.yml`) installs the same way, then runs `bun run test` 
 
 Journals name payees and accounts by UUID placeholder. Each placeholder resolves through [secrets/mappings.yml](secrets/README.md), a SOPS-encrypted file whose keys stay readable while its values do not. The owner creates it once and rotates its recipients through `.sops.yaml`.
 
-`bun run secrets list` and `bun run secrets grep <pattern>` read keys without any identity. Values come from the daemon the owner starts with `uv run --locked -m scripts.secrets daemon`; `bun run secrets get <key>`, `reverse`, `set`, `unset`, and `status` go through it. A locked daemon makes those commands exit 4 and tell the agent to wait for the owner. A confidential value never belongs in a journal, a document, or a commit.
+`bun run secrets list` and `bun run secrets grep <pattern>` read keys without any identity. Values come from the daemon the owner starts with `uv run --locked -m scripts.secrets daemon`; `bun run secrets get <key>`, `reverse`, `set`, `unset`, and `status` go through it. A missing ledger secrets socket exits 3; a locked or expired daemon exits 4. Both tell the agent to wait for the owner. A confidential value never belongs in a journal, a document, or a commit.
 
 ## Editor setup
 
