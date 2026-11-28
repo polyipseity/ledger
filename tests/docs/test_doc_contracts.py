@@ -95,6 +95,9 @@ _LINK_TARGET = re.compile(r"\]\(([^)\s]+)\)")
 """A markdown inline-code span, read as the text it quotes."""
 _CODE_SPAN = re.compile(r"`([^`\n]+)`")
 
+"""The spelling of an `ingest-*` aspect token inside a quoted span."""
+_INGEST_TOKEN = re.compile(r"ingest-[a-z][a-z0-9-]*")
+
 """The punctuation a table cell wraps a command spelling in."""
 _CELL_PUNCTUATION = "`*_()[],.;:'\""
 
@@ -765,6 +768,36 @@ def test_document_paths_resolve() -> None:
             for document in documents
             for violation in _path_violations(document)
         ],
+    )
+
+
+def test_ingest_tokens_name_skill_directories() -> None:
+    """Assert every `ingest-*` token quoted in a document names a skill directory.
+
+    The spans a path contract already parses are the spans read here: a link
+    target or an inline-code span, never loose prose. Every token a document
+    quotes is compared with the directory names, and one assertion reports each
+    miss with the file that carried it.
+    """
+    skills = {skill.name for skill in _skill_dirs()}
+    violations: list[str] = []
+    for document in _path_documents():
+        text = _read(document)
+        spans = _LINK_TARGET.findall(text)
+        spans.extend(_CODE_SPAN.findall(text))
+        missing = {
+            token
+            for span in spans
+            for token in _INGEST_TOKEN.findall(span)
+            if token not in skills
+        }
+        violations.extend(
+            _report(document, f"`{token}` names no skill directory")
+            for token in sorted(missing)
+        )
+    _check(
+        "every `ingest-*` token in a document must name a skill directory",
+        violations,
     )
 
 
