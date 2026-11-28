@@ -11,7 +11,7 @@ from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import wraps
-from logging import INFO, basicConfig, info
+from logging import INFO, basicConfig, getLogger
 from os import PathLike
 from sys import argv, exit
 from typing import final
@@ -30,6 +30,9 @@ from .utils.journals import (
 
 """Public symbols exported by this module."""
 __all__ = ("Arguments", "main", "parser")
+
+"""Logger for informational messages from the format command."""
+logger = getLogger(__name__)
 
 
 def _sort_props(line: str) -> str:
@@ -163,13 +166,13 @@ async def main(args: Arguments) -> None:
     folder = get_ledger_folder()
 
     journals = await find_monthly_journals(folder, args.files)
-    info("journals:\n%s", format_journal_list(journals, max_items=8))
+    logger.info("journals:\n%s", format_journal_list(journals, max_items=8))
 
     unformatted_files = list[PathLike[str]]()
 
     async with JournalRunContext(Path(__file__), journals) as run:
         if run.skipped:
-            info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
+            logger.info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
         await gather_and_raise(
             *(
                 _format_journal(j, unformatted_files, args.check, run)
@@ -178,10 +181,10 @@ async def main(args: Arguments) -> None:
         )
 
     if run.reported:
-        info("processed:\n%s", format_journal_list(run.reported, max_items=8))
+        logger.info("processed:\n%s", format_journal_list(run.reported, max_items=8))
 
     if args.check and unformatted_files:
-        info(
+        logger.info(
             "The following files are not properly formatted:\n%s",
             "\n".join(f"  {file}" for file in unformatted_files),
         )

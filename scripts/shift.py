@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
-from logging import INFO, basicConfig, info
+from logging import INFO, basicConfig, getLogger
 from os import PathLike
 from re import MULTILINE, NOFLAG, compile, escape
 from sys import argv, exit
@@ -38,6 +38,9 @@ from .utils.journals import (
 
 """Public symbols exported by this module."""
 __all__ = ("Arguments", "main", "parser")
+
+"""Logger for informational messages from the shift command."""
+logger = getLogger(__name__)
 
 """Regex matching the 'opening balances' marker line in journal body."""
 _OPENING_BALANCES_REGEX = compile(r"opening balances", NOFLAG)
@@ -87,11 +90,11 @@ async def main(args: Arguments) -> None:
 
     journals = await find_monthly_journals(folder, None)
     journals = filter_journals_between(journals, args.from_datetime, args.to_datetime)
-    info("journals:\n%s", format_journal_list(journals, max_items=8))
+    logger.info("journals:\n%s", format_journal_list(journals, max_items=8))
 
     async with JournalRunContext(Path(__file__), journals) as run:
         if run.skipped:
-            info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
+            logger.info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
 
         async def process_journal(journal: PathLike[str]) -> None:
             """Adjust balance lines in a single monthly journal according to args."""

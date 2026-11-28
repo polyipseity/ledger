@@ -102,7 +102,7 @@ _INGEST_TOKEN = re.compile(r"ingest-[a-z][a-z0-9-]*")
 """The punctuation a table cell wraps a command spelling in."""
 _CELL_PUNCTUATION = "`*_()[],.;:'\""
 
-"""The link prefixes that name no repository path."""
+"""The link prefixes exempt from path resolution."""
 _PATH_EXEMPT_PREFIXES = (
     "#",
     "http://",

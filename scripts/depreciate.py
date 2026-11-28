@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
-from logging import INFO, basicConfig, info
+from logging import INFO, basicConfig, getLogger
 from os import PathLike
 from re import NOFLAG, compile
 from sys import argv, exit
@@ -35,6 +35,9 @@ from .utils.journals import (
 
 """Public symbols exported by this module."""
 __all__ = ("Arguments", "main", "parser")
+
+"""Logger for informational messages from the depreciation command."""
+logger = getLogger(__name__)
 
 """Regex matching a depreciation transaction line (date + optional status + 'depreciation')."""
 _DEPRECIATION_REGEX = compile(r"^\d{4}-\d{2}-\d{2} +(?:[!*] +)?depreciation", NOFLAG)
@@ -89,11 +92,11 @@ async def main(args: Arguments) -> None:
 
     journals = await find_monthly_journals(folder, None)
     journals = filter_journals_between(journals, args.from_datetime, args.to_datetime)
-    info("journals:\n%s", format_journal_list(journals, max_items=8))
+    logger.info("journals:\n%s", format_journal_list(journals, max_items=8))
 
     async with JournalRunContext(Path(__file__), journals) as run:
         if run.skipped:
-            info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
+            logger.info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
 
         async def process_journal(journal: PathLike[str]) -> None:
             """Process a single monthly journal and append depreciation if needed.
@@ -139,10 +142,9 @@ async def main(args: Arguments) -> None:
                             continue
 
                         yield line
-                    else:
-                        if found and not done:
-                            done = True
-                            yield f"    {_ACCUMULATED_DEPRECIATION_ACCOUNT}  {f'{{0:.{DEFAULT_AMOUNT_DECIMAL_PLACES}f}}'.format(args.amount)} {args.currency}  ; item: {args.item}\n"
+                    if found and not done:
+                        done = True
+                        yield f"    {_ACCUMULATED_DEPRECIATION_ACCOUNT}  {f'{{0:.{DEFAULT_AMOUNT_DECIMAL_PLACES}f}}'.format(args.amount)} {args.currency}  ; item: {args.item}\n"
 
                     if not done:
                         yield f"""{journal_last_date_str} ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: {_TIMEZONE}
