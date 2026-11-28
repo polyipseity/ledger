@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from math import ceil
 from typing import cast
 
+from pydantic import BaseModel
 from pydantic_yaml import parse_yaml_raw_as
 
 """Public symbols exported by this module."""
@@ -54,10 +55,11 @@ def read_keys(text: str) -> tuple[str, ...]:
     the result, and a parser error propagates unchanged to the caller.
     """
     # pydantic_yaml's TypeVar is BaseModel-bound, but its parse path validates
-    # through TypeAdapter, which accepts this plain container type.
-    document = parse_yaml_raw_as(
-        dict[str, object],  # ty: ignore[invalid-argument-type]
-        text,
+    # through TypeAdapter, which accepts this plain container type. The casts
+    # bridge that annotation gap; the call itself passes the same type object.
+    document = cast(
+        "dict[str, object]",
+        parse_yaml_raw_as(cast("type[BaseModel]", dict[str, object]), text),
     )
     return tuple(key for key in document if key != _SOPS_METADATA)
 

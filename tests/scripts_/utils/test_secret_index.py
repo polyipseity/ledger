@@ -4,7 +4,10 @@ Fixtures use UUID keys and ``ENC[...]`` placeholders; no confidential value is
 written into this module.
 """
 
+from typing import cast
+
 import pytest
+from pydantic import BaseModel
 from pydantic_yaml import parse_yaml_raw_as
 from ruamel.yaml.error import YAMLError
 
@@ -83,12 +86,10 @@ def test_read_keys_propagates_parser_error_unchanged() -> None:
     """Malformed YAML raises the parser's own exception, not a wrapper."""
     malformed = "a: [1, 2\n"
     # The BaseModel-bound TypeVar does not match the TypeAdapter-based runtime
-    # path that accepts this plain container type.
+    # path that accepts this plain container type, so the model argument is
+    # cast to the bound without changing what the call receives.
     with pytest.raises(YAMLError) as direct:
-        parse_yaml_raw_as(
-            dict[str, object],  # ty: ignore[invalid-argument-type]
-            malformed,
-        )
+        parse_yaml_raw_as(cast("type[BaseModel]", dict[str, object]), malformed)
     with pytest.raises(type(direct.value)) as through:
         secret_index.read_keys(malformed)
     assert str(through.value) == str(direct.value)
