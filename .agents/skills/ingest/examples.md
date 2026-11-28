@@ -342,7 +342,7 @@ Example (conceptual):
   assets:banks:<bank-uuid>               -78.00 HKD
 ```
 
-Notes: See `payee_mappings.yml`, `id_mappings.yml`, and `private.yaml` for mapping and confidentiality rules.
+Notes: See `payee_mappings.yml`, `id_mappings.yml`, and [secrets/mappings.yml](../../../secrets/README.md) for mapping and confidentiality rules.
 
 ---
 

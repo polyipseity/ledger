@@ -1,24 +1,22 @@
 ---
 name: Security Practices
-description: Guidance for handling confidential data in this personal accounting system, including private.yaml encryption/decryption and UUID usage for privacy.
+description: "Guidance for handling confidential data in this personal accounting system, including the SOPS mapping and UUID usage for privacy."
 applyTo: "**"
 ---
 
 # Security practices
 
-**The agent never encrypts, never decrypts, and never commits confidential data.** Opening `private.yaml`, re-encrypting it, and the commit that carries `private.yaml.gpg` are the owner's actions. The agent's part is the placeholder it can name without the value, and the question it asks when it needs more.
+**The agent never decrypts a mapping, never changes a confidential value, and never commits confidential data.** Reading a value goes through the owner-run daemon; opening, editing, and committing the mapping are the owner's actions. The agent's part is the placeholder it can name without the value, and the question it asks when it needs more.
 
 ## Which file holds the secrets
 
-The [private.yaml.gpg](../../private.yaml.gpg) file carries the mapping of UUIDs to confidential strings, encrypted and tracked. It decrypts to `private.yaml`, which sits beside it in the owner's working copy only:
+The [secrets/mappings.yml](../../secrets/README.md) file carries UUID-to-string pairs, encrypted by SOPS with recipients in `.sops.yaml`. SOPS leaves keys in the clear, so `bun run secrets list` and `bun run secrets grep <pattern>` need no identity and never call `sops`. Values need the daemon the owner starts; the agent holds no decryption identity.
 
-- **Account numbers**: real bank account numbers and card numbers
-- **Personal names**: full names of individuals, family members
-- **Locations**: home address, workplace, sensitive locations
-- **Institution names**: real names of banks, insurance companies, employers
-- **Contact information**: phone numbers, email addresses
+The mapping holds account numbers and card numbers; personal names; home and workplace locations; institution names; and contact details. Only the ciphertext is committed. The plaintext the owner works with is never staged, quoted, or attached to a report.
 
-Only the ciphertext is committed. `.gitignore` excludes `private.yaml` and keeps excluding it; the plaintext is the owner's alone, and a copy of it in the working tree is never staged, quoted, or attached to a report.
+## The custody boundary
+
+One SOPS key group holds an age leg and a PGP leg, and either key decrypts. The GPG leg is the real boundary because its unlock is interactive: a process that cannot prompt cannot reach a value through it. The age leg comes from an SSH key, and it weakens that boundary only when that SSH key is unencrypted. Value commands therefore stop at the owner's daemon; a locked or missing daemon makes them exit 4, and the agent waits instead of reaching for its own keys.
 
 ## What the journals carry
 
@@ -30,32 +28,31 @@ Journals and docs name a payee or an account by UUID placeholder, so an entry re
     assets:banks:<bank-uuid>             -50.00 HKD
 ```
 
-The `<bank-uuid>` placeholder stands for a UUID whose pair sits in `private.yaml`. A confidential value never enters a journal, a document, a commit message, or a test fixture; what enters is the UUID, and `.agents/skills/add-payee/SKILL.md` declares the prelude line that carries it.
+The `<bank-uuid>` placeholder stands for a UUID whose pair sits in the mapping. A confidential value never enters a journal, a document, a commit message, or a test fixture; what enters is the UUID, and `.agents/skills/add-payee/SKILL.md` declares the prelude line that carries it.
 
 - **One entity keeps one UUID.** Reuse the pair a prelude already carries instead of minting a second one, so the ledger's history resolves consistently.
-- **A new confidential entity needs a new UUID**, and that pair is the owner's to add, because adding it means decrypting and re-encrypting.
+- **A new confidential entity needs a new UUID**, and that pair is the owner's to add.
 
 ## A mapping change is the owner's
 
-When an entry needs a name the mapping does not hold, the agent stops and asks, naming what the owner has to add: the confidential string, the UUID the entry will carry, and where the pair belongs. The owner decrypts, adds the pair, re-encrypts, and commits the ciphertext. The agent never edits `private.yaml`, never runs a decrypt or encrypt step, and never commits the mapping.
-
-`.agents/skills/add-payee/SKILL.md` is where that request is made from, and it holds the declaration the prelude then needs.
+When an entry needs a name the mapping does not hold, the agent stops and asks, naming what the owner has to add: the confidential string, the UUID the entry will carry, and where the pair belongs. The owner sets the pair through the daemon and commits the re-encrypted mapping. The agent never edits the mapping, never decrypts or encrypts a value, and never commits it. `.agents/skills/add-payee/SKILL.md` is where that request is made from.
 
 ## When the agent stops and asks
 
-- A printed name looks confidential — a person, an institution, an account or card number — and `private.yaml` is the only place it could be resolved.
+- A printed name looks confidential — a person, an institution, an account or card number — and only a mapping pair could resolve it.
 - A UUID in a prelude or a journal resolves to no pair the agent can see, and the task needs the name rather than the placeholder.
 - A mapping change is required, since the owner adds the pair and the agent never does.
-- A commit would include `private.yaml`, or a file whose content came out of it.
+- A value command reports a locked or missing daemon, or a key that resolves to nothing.
+- A commit would include the mapping, or a file whose content came out of it.
 
-What the agent may read instead is always at hand: the UUID a journal already carries, or the placeholder a prelude declares. Neither is a secret, and neither is decrypted.
+What the agent may read instead is always at hand: the UUID a journal already carries, the placeholder a prelude declares, or a key listed by `bun run secrets list`. None is a secret on its own.
 
 ## Sharing
 
-A journal handed outside the repository keeps its UUIDs and loses nothing: the recipient can read every entry and cannot resolve a name. Say so when handing one over, and never attach `private.yaml`, a decrypted copy, or a screenshot of either.
+A journal handed outside the repository keeps its UUIDs and loses nothing: the recipient can read every entry and cannot resolve a name. Say so when handing one over, and never attach the mapping, a decrypted copy, or a screenshot of either.
 
 ## Recovery and diagnosis
 
-- **A lost key or passphrase** makes every mapping in `private.yaml.gpg` unreadable. The journals stay valid and their UUIDs simply stop resolving. Recovery is the owner's: restore the key from their backup, or rebuild the pairs and encrypt a new file.
-- **`gpg: decryption failed: No secret key`** means the owner's private key is not in this keyring. No agent-side fix exists; `.agents/instructions/dependencies.instructions.md` holds the tool surface, so report the message and stop.
+- **A lost key or passphrase** makes the mapping unreadable. The journals stay valid and their UUIDs simply stop resolving. Recovery is the owner's: restore the key from backup, or rebuild the pairs and encrypt a new mapping.
+- **A value command exits 4** with a line that says the mapping is locked. The owner's daemon is missing, locked, or expired; no agent-side fix exists, so report it and wait.
 - **A pair that resolves to nothing** is a question for the owner, never a value to invent or approximate.

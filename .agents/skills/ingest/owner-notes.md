@@ -29,7 +29,7 @@ The table carries UUIDs, the aspects' generic payees, and its own amounts. It ne
 
 ## Stop and ask
 
-- A printed name that no `./payee_mappings.yml` alias, `private.yaml` pair, or prelude declaration covers.
+- A printed name that no `./payee_mappings.yml` alias, [secrets/mappings.yml](../../../secrets/README.md) pair, or prelude declaration covers.
 - An alias with several targets that the row's amount, items, and venue do not separate.
 - Several candidate entries that the amount, the payee, and the time do not reduce to one.
 - A row whose amount matches an entry while its name points elsewhere, since one of the two is wrong.

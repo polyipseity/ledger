@@ -1,0 +1,272 @@
+#!/usr/bin/env python
+"""Agent-facing command surface for the encrypted key mapping.
+
+Keys are readable without any identity because SOPS leaves YAML keys in
+plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
+call ``sops``. Value-dependent commands speak one JSON line at a time to the
+owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
+identity themselves. A missing socket exits 3 and a locked daemon exits 4.
+Both print the same pause line, which tells the agent to wait for the owner.
+"""
+
+import re
+import socket as socket_module
+import sys
+from argparse import ArgumentParser, Namespace
+from collections.abc import Callable, Sequence
+from os import PathLike, fspath
+from pathlib import Path
+from socket import SOCK_STREAM, socket
+from subprocess import run
+from time import monotonic
+from typing import TextIO, cast
+
+from . import secretsd
+from .utils.secret_index import read_keys
+
+"""Public symbols exported by this module."""
+__all__ = (
+    "MAPPING_FILE",
+    "daemon_main",
+    "get_main",
+    "grep_main",
+    "list_main",
+    "main",
+    "parser",
+    "reverse_main",
+    "set_main",
+    "status_main",
+    "unset_main",
+)
+
+"""Tracked encrypted mapping, whose keys are readable without an identity."""
+MAPPING_FILE = Path(__file__).resolve().parents[1] / "secrets" / "mappings.yml"
+
+"""Exact refusal printed when values are unavailable."""
+PAUSE_LINE = (
+    "Values are unavailable. Pause and wait for the owner to start "
+    "or restart scripts.secrets daemon."
+)
+
+"""Typeshed omits the POSIX-only constant on Windows; this command runs on POSIX."""
+_AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
+
+
+def _run_sops(args: list[str], input: str | None = None) -> str:
+    """Run sops with UTF-8 text streams and return its stdout."""
+    completed = run(
+        args,
+        input=input,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=True,
+    )
+    return completed.stdout
+
+
+def _print_error(message: str) -> None:
+    """Write one error line to stderr."""
+    print(f"error: {message}", file=sys.stderr)
+
+
+def list_main(file: PathLike[str] | None = None, *, out: TextIO | None = None) -> int:
+    """Print every UUID key in the encrypted mapping, one per line."""
+    stream = sys.stdout if out is None else out
+    source = MAPPING_FILE if file is None else file
+    try:
+        text = Path(source).read_text(encoding="utf-8")
+    except OSError as exc:
+        _print_error(str(exc))
+        return 3
+    for key in read_keys(text):
+        print(key, file=stream)
+    return 0
+
+
+def grep_main(
+    pattern: str,
+    file: PathLike[str] | None = None,
+    *,
+    out: TextIO | None = None,
+) -> int:
+    """Print only the mapping keys whose names match a regex."""
+    stream = sys.stdout if out is None else out
+    try:
+        expression = re.compile(pattern)
+    except re.error as exc:
+        _print_error(str(exc))
+        return 2
+    source = MAPPING_FILE if file is None else file
+    try:
+        text = Path(source).read_text(encoding="utf-8")
+    except OSError as exc:
+        _print_error(str(exc))
+        return 3
+    for key in read_keys(text):
+        if expression.search(key):
+            print(key, file=stream)
+    return 0
+
+
+def _print_data(data: str | list[str] | None, *, out: TextIO) -> None:
+    """Print only the values the daemon returned, never a local guess."""
+    if isinstance(data, str):
+        print(data, file=out)
+    elif isinstance(data, list):
+        for row in data:
+            print(row, file=out)
+
+
+def _send(
+    request: secretsd.Request,
+    *,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Send one newline-terminated request and print the daemon's answer."""
+    stream = sys.stdout if out is None else out
+    address = secretsd.socket_path() if path is None else path
+    try:
+        with socket(_AF_UNIX, SOCK_STREAM) as client:
+            client.connect(fspath(address))
+            client.sendall((request.model_dump_json() + "\n").encode("utf-8"))
+            raw = b""
+            while not raw.endswith(b"\n"):
+                chunk = client.recv(4096)
+                if not chunk:
+                    raise ConnectionError("daemon closed the connection")
+                raw += chunk
+    except OSError:
+        print(PAUSE_LINE, file=stream)
+        return 3
+    response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
+    if response.error == "locked":
+        print(PAUSE_LINE, file=stream)
+        return 4
+    if not response.ok:
+        _print_error(str(response.error))
+        return 1
+    _print_data(response.data, out=stream)
+    return 0
+
+
+def get_main(
+    key: str,
+    *,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Print the one value the daemon holds for an exact key."""
+    return _send(secretsd.Request(op="get", key=key), path=path, out=out)
+
+
+def reverse_main(
+    value: str,
+    *,
+    near: bool = False,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Print the keys matching a value exactly or by near score."""
+    op = "reverse_near" if near else "reverse"
+    return _send(secretsd.Request(op=op, value=value), path=path, out=out)
+
+
+def set_main(
+    key: str,
+    *,
+    stdin: TextIO | None = None,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Set one value, read from stdin rather than from argv."""
+    source = sys.stdin if stdin is None else stdin
+    value = source.readline().rstrip("\n")
+    return _send(secretsd.Request(op="set", key=key, value=value), path=path, out=out)
+
+
+def unset_main(
+    key: str,
+    *,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Remove one key through the daemon."""
+    return _send(secretsd.Request(op="unset", key=key), path=path, out=out)
+
+
+def status_main(*, path: PathLike[str] | None = None, out: TextIO | None = None) -> int:
+    """Print the daemon's own unlock status."""
+    return _send(secretsd.Request(op="status"), path=path, out=out)
+
+
+def daemon_main(
+    *,
+    path: PathLike[str] | None = None,
+    file: PathLike[str] = MAPPING_FILE,
+    runner: Callable[..., str] = _run_sops,
+    clock: Callable[[], float] = monotonic,
+) -> int:
+    """Serve the owner-started daemon until it is stopped."""
+    address = secretsd.socket_path() if path is None else path
+    secretsd.serve(path=address, file=file, runner=runner, clock=clock)
+    return 0
+
+
+def parser() -> ArgumentParser:
+    """Build the parser with one required command and no value arguments for set."""
+    command_parser = ArgumentParser(
+        prog="secrets", description="read and change the decrypted key mapping"
+    )
+    subcommands = command_parser.add_subparsers(dest="command", required=True)
+    subcommands.add_parser("list", help="print every key without decrypting")
+    grep = subcommands.add_parser("grep", help="filter key names by regex")
+    grep.add_argument("pattern", help="regex matched against key names only")
+    get = subcommands.add_parser("get", help="print one value through the daemon")
+    get.add_argument("key", help="exact UUID key")
+    reverse = subcommands.add_parser("reverse", help="find keys for a known value")
+    reverse.add_argument("value", help="value to match")
+    reverse.add_argument("--near", action="store_true", help="score close values")
+    set_command = subcommands.add_parser("set", help="set a value from stdin")
+    set_command.add_argument("key", help="exact UUID key")
+    unset = subcommands.add_parser("unset", help="remove one key")
+    unset.add_argument("key", help="exact UUID key")
+    subcommands.add_parser("status", help="print the daemon's status")
+    subcommands.add_parser("daemon", help="owner-run: serve decrypted values")
+    return command_parser
+
+
+def main(argv: Sequence[str]) -> int:
+    """Parse one command line and return its exit code."""
+    try:
+        args: Namespace = parser().parse_args(argv)
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 2
+    command = args.command
+    if command == "list":
+        return list_main()
+    if command == "grep":
+        return grep_main(args.pattern)
+    if command == "get":
+        return get_main(args.key)
+    if command == "reverse":
+        return reverse_main(args.value, near=args.near)
+    if command == "set":
+        return set_main(args.key)
+    if command == "unset":
+        return unset_main(args.key)
+    if command == "status":
+        return status_main()
+    if command == "daemon":
+        return daemon_main()
+    return 2
+
+
+def __main__() -> None:
+    """Run the command from sys.argv and exit with its code."""
+    raise SystemExit(main(sys.argv[1:]))
+
+
+if __name__ == "__main__":
+    __main__()

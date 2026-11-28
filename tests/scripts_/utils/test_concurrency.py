@@ -7,8 +7,8 @@ returns normally when all tasks succeed.
 
 from subprocess import CalledProcessError
 
+import anyio.lowlevel
 import pytest
-from anyio import sleep
 
 from scripts.utils import concurrency
 
@@ -18,19 +18,19 @@ __all__ = ()
 
 async def _ok_x(x: int) -> int:
     """A trivial coroutine that returns the given integer."""
-    await sleep(0)
+    await anyio.lowlevel.checkpoint()
     return x
 
 
 async def _err_msg(msg: str) -> None:
     """A trivial coroutine that raises a RuntimeError."""
-    await sleep(0)
+    await anyio.lowlevel.checkpoint()
     raise RuntimeError(msg)
 
 
 async def _err_called_process(stderr: str) -> None:
     """Raise a :class:`CalledProcessError` after yielding control once."""
-    await sleep(0)
+    await anyio.lowlevel.checkpoint()
     raise CalledProcessError(2, ["hledger", "check"], output="", stderr=stderr)
 
 

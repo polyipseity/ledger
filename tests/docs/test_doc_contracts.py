@@ -26,8 +26,9 @@ from io import StringIO
 from os import PathLike
 from pathlib import Path
 
-from pydantic import BaseModel, RootModel
+from pydantic import BaseModel, RootModel, ValidationError
 from pydantic_yaml import parse_yaml_raw_as
+from ruamel.yaml.error import YAMLError
 
 from scripts import clopen
 
@@ -93,6 +94,9 @@ _LINK_TARGET = re.compile(r"\]\(([^)\s]+)\)")
 
 """A markdown inline-code span, read as the text it quotes."""
 _CODE_SPAN = re.compile(r"`([^`\n]+)`")
+
+"""The spelling of an `ingest-*` aspect token inside a quoted span."""
+_INGEST_TOKEN = re.compile(r"ingest-[a-z][a-z0-9-]*")
 
 """The punctuation a table cell wraps a command spelling in."""
 _CELL_PUNCTUATION = "`*_()[],.;:'\""
@@ -441,7 +445,7 @@ def _payee_mapping_violations(text: str) -> list[str]:
     """Return every mapping whose target no prelude declares or that maps to itself."""
     try:
         mappings = parse_yaml_raw_as(RootModel[dict[str, list[str]]], text).root
-    except Exception as error:
+    except (ValidationError, YAMLError) as error:
         return _unparseable(error)
     declared = _declared_payees()
     violations: list[str] = []
@@ -458,7 +462,7 @@ def _id_mapping_violations(text: str) -> list[str]:
     """Return every defect in one payee id-mapping document's shape."""
     try:
         mappings = parse_yaml_raw_as(_IdentifierMappings, text).root
-    except Exception as error:
+    except (ValidationError, YAMLError) as error:
         return _unparseable(error)
     violations: list[str] = []
     for payee, ordering in sorted(mappings.items()):
@@ -767,6 +771,36 @@ def test_document_paths_resolve() -> None:
     )
 
 
+def test_ingest_tokens_name_skill_directories() -> None:
+    """Assert every `ingest-*` token quoted in a document names a skill directory.
+
+    The spans a path contract already parses are the spans read here: a link
+    target or an inline-code span, never loose prose. Every token a document
+    quotes is compared with the directory names, and one assertion reports each
+    miss with the file that carried it.
+    """
+    skills = {skill.name for skill in _skill_dirs()}
+    violations: list[str] = []
+    for document in _path_documents():
+        text = _read(document)
+        spans = _LINK_TARGET.findall(text)
+        spans.extend(_CODE_SPAN.findall(text))
+        missing = {
+            token
+            for span in spans
+            for token in _INGEST_TOKEN.findall(span)
+            if token not in skills
+        }
+        violations.extend(
+            _report(document, f"`{token}` names no skill directory")
+            for token in sorted(missing)
+        )
+    _check(
+        "every `ingest-*` token in a document must name a skill directory",
+        violations,
+    )
+
+
 def test_mapping_targets_are_declared_payees() -> None:
     """Assert every payee mapping names a declared payee and none maps to itself."""
     document = AGENTS_DIR / "skills" / "ingest" / "payee_mappings.yml"
@@ -796,3 +830,16 @@ def test_payee_declarations_are_ordered_and_unique() -> None:
         "every prelude's `payee` declarations must be in strict byte order and unique",
         _payee_declaration_violations(),
     )
+
+
+def test_secrets_symlinks_exist() -> None:
+    """Both secrets modules have a direct human symlink with a relative target."""
+    expected = {"secrets": Path("secrets.py"), "secretsd": Path("secretsd.py")}
+    violations: list[str] = []
+    for name, target in expected.items():
+        link = REPO_ROOT / "scripts" / name
+        if not link.is_symlink():
+            violations.append(_relative(link) + ": missing symlink")
+        elif Path(os.readlink(link)) != target:
+            violations.append(_relative(link) + f": target is {os.readlink(link)}")
+    _check("secrets command symlinks", violations)

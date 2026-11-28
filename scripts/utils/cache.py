@@ -8,12 +8,13 @@ run never writes into the package tree.
 """
 
 from collections.abc import Iterable, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from json import JSONDecodeError
-from logging import warning
+from logging import getLogger
 from os import PathLike, environ, fspath, makedirs, walk
 from os.path import basename, dirname, isdir, join, relpath, splitext
+from types import TracebackType
 from typing import Self
 
 from anyio import Lock, Path
@@ -21,21 +22,24 @@ from pydantic import BaseModel, Field, RootModel, ValidationError
 
 """Public symbols exported by this module."""
 __all__ = (
-    "FileEntryModel",
-    "ScriptEntryModel",
-    "CacheModel",
-    "JournalRunContext",
-    "mark_journal_processed",
-    "should_skip_journal",
-    "read_script_cache",
-    "write_script_cache",
-    "file_hash",
-    "journal_hash",
-    "script_key_from",
     "CACHE_FILE_VARIABLE",
+    "CacheModel",
+    "FileEntryModel",
+    "JournalRunContext",
+    "ScriptEntryModel",
     "cache_file_path",
     "evict_old_scripts",
+    "file_hash",
+    "journal_hash",
+    "mark_journal_processed",
+    "read_script_cache",
+    "script_key_from",
+    "should_skip_journal",
+    "write_script_cache",
 )
+
+"""Logger for cache parse and validation warnings."""
+logger = getLogger(__name__)
 
 
 # Cache filename derived from this module's filename (e.g. "cache.cache.json").
@@ -120,7 +124,7 @@ async def read_script_cache() -> CacheModel:
             try:
                 model = CacheModel.model_validate_json(text)
             except (JSONDecodeError, ValidationError):
-                warning(
+                logger.warning(
                     "Cache file %s is invalid (parse/validation error); invalidating all caches",
                     cache_path,
                 )
@@ -302,7 +306,7 @@ async def mark_journal_processed(
     async with _CACHE_LOCK:
         cache = await read_script_cache()
         key = await script_key_from(script_id)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         entry = cache.root.setdefault(key, ScriptEntryModel())
         entry.last_access = now
         try:
@@ -336,7 +340,7 @@ def evict_old_scripts(
 
     Modifies ``cache`` in-place.
     """
-    now_ts = datetime.now(timezone.utc).timestamp()
+    now_ts = datetime.now(UTC).timestamp()
 
     script_threshold = now_ts - script_age_seconds
     file_threshold = now_ts - file_age_seconds
@@ -352,7 +356,7 @@ def evict_old_scripts(
         if last_access is not None:
             try:
                 t = last_access.timestamp()
-            except Exception:
+            except (AttributeError, OverflowError, OSError, ValueError):
                 # Malformed timestamp; evict the script entry
                 del cache.root[k]
                 continue
@@ -374,7 +378,7 @@ def evict_old_scripts(
                 continue
             try:
                 t = last_success.timestamp()
-            except Exception:
+            except (AttributeError, OverflowError, OSError, ValueError):
                 # Malformed timestamp -> remove file entry
                 del files[f]
                 continue
@@ -492,7 +496,10 @@ class JournalRunContext:
         return sorted(self._reported, key=lambda p: fspath(p))
 
     async def __aexit__(
-        self, exc_type: type | None, exc: BaseException | None, tb: object | None
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
     ) -> bool:
         """Exit the context and persist results.
 
@@ -512,7 +519,7 @@ class JournalRunContext:
         async with _CACHE_LOCK:
             cache = await read_script_cache()
             key = self._script_key or await script_key_from(self.script_id)
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             entry = cache.root.setdefault(key, ScriptEntryModel())
             entry.last_access = now
 

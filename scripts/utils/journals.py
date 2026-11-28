@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from datetime import datetime
 from glob import iglob
+from logging import getLogger
 from os import PathLike, fspath
 from subprocess import run
 
@@ -17,21 +18,24 @@ from .hledger import MONTH_PATTERN, first_line, run_hledger
 """Public symbols exported by this module."""
 __all__ = (
     "DEFAULT_AMOUNT_DECIMAL_PLACES",
-    "find_monthly_journals",
-    "find_all_journals",
-    "make_datetime_range_filters",
     "filter_journals_between",
-    "parse_period_start",
+    "find_all_journals",
+    "find_monthly_journals",
+    "format_journal_list",
+    "make_datetime_range_filters",
+    "parse_amount",
     "parse_period_end",
+    "parse_period_start",
     "resolve_now_month",
     "resolve_period",
-    "parse_amount",
-    "format_journal_list",
     "run_hledger",
 )
 
 """Default number of decimal places for amount formatting in journal output."""
 DEFAULT_AMOUNT_DECIMAL_PLACES = 2
+
+"""Logger for journals skipped during date-range filtering."""
+logger = getLogger(__name__)
 
 
 async def find_monthly_journals(
@@ -181,7 +185,8 @@ def filter_journals_between(
         try:
             p = Path(journal)
             to_date = datetime.fromisoformat(f"{p.parent.name}-01")
-        except Exception:
+        except (TypeError, ValueError) as error:
+            logger.debug("skipping journal %s: %s", journal, error)
             continue
         if to_filter(month_end(to_date)) and from_filter(to_date):
             ret.append(journal)
@@ -386,7 +391,7 @@ def format_journal_list(
         try:
             p = Path(orig)
             label = f"{p.parent.name}/{p.name}"
-        except Exception:
+        except (OSError, RuntimeError, TypeError, ValueError):
             label = orig
         lines.append(f"  - {label}")
     if count > max_items:

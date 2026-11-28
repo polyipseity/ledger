@@ -77,11 +77,11 @@ async def test_clopen_happy_path(
     contents_old = await old_j.read_text()
     assert "2026-02-28 closing balances" in contents_old
     # closing line should contain tags in alphabetical key order: clopen, time, timezone
-    closing_line = [
+    closing_line = next(
         line
         for line in contents_old.splitlines()
         if line.strip().startswith("2026-02-28")
-    ][0]
+    )
     assert "clopen:" in closing_line
     assert "time: 23:59:59" in closing_line
     assert "timezone: UTC+08:00" in closing_line
@@ -107,11 +107,11 @@ async def test_clopen_happy_path(
     contents_new_alt = await new_alt.read_text()
     assert "2026-03-01 opening balances" in contents_new_alt
     # ensure tags on alt opening too
-    alt_open_line = [
+    alt_open_line = next(
         line
         for line in contents_new_alt.splitlines()
         if line.strip().startswith("2026-03-01")
-    ][0]
+    )
     assert "clopen:" in alt_open_line
     assert "time: 00:00:00" in alt_open_line
     assert "timezone: UTC+08:00" in alt_open_line
@@ -203,9 +203,9 @@ async def test_clopen_missing_next_journal_appends_closing(
     text = await old_j.read_text()
     assert "2026-02-28 closing balances" in text
     # closing tag checks
-    closing_line = [
+    closing_line = next(
         line for line in text.splitlines() if line.strip().startswith("2026-02-28")
-    ][0]
+    )
     assert "time: 23:59:59" in closing_line
     assert "timezone: UTC+08:00" in closing_line
     assert "clopen:" in closing_line
@@ -255,17 +255,17 @@ async def test_clopen_alt_missing_next_still_processes_main(
         ledger / "2026" / "2026-02" / "self.alternatives.journal"
     ).read_text()
     assert "2026-02-28 closing balances" in alt_text
-    closing_line_alt = [
+    closing_line_alt = next(
         line for line in alt_text.splitlines() if line.strip().startswith("2026-02-28")
-    ][0]
+    )
     assert "time: 23:59:59" in closing_line_alt
     assert "timezone: UTC+08:00" in closing_line_alt
     assert "clopen:" in closing_line_alt
     main_text = await (ledger / "2026" / "2026-02" / "self.journal").read_text()
     assert "2026-02-28 closing balances" in main_text
-    closing_line_main = [
+    closing_line_main = next(
         line for line in main_text.splitlines() if line.strip().startswith("2026-02-28")
-    ][0]
+    )
     assert "time: 23:59:59" in closing_line_main
     assert "timezone: UTC+08:00" in closing_line_main
     assert "clopen:" in closing_line_main
@@ -277,11 +277,11 @@ async def test_clopen_alt_missing_next_still_processes_main(
     assert next_alt_text.startswith('include "preludes/self.alternatives.journal"\n\n')
     assert "2026-03-01 opening balances" in next_alt_text
     # check tags on created opening
-    open_line_alt = [
+    open_line_alt = next(
         line
         for line in next_alt_text.splitlines()
         if line.strip().startswith("2026-03-01")
-    ][0]
+    )
     assert "time: 00:00:00" in open_line_alt
     assert "timezone: UTC+08:00" in open_line_alt
     assert "clopen:" in open_line_alt
@@ -291,11 +291,11 @@ async def test_clopen_alt_missing_next_still_processes_main(
     next_main_text = await next_main.read_text()
     assert next_main_text.startswith('include "preludes/self.journal"\n\n')
     assert "2026-03-01 opening balances" in next_main_text
-    open_line_main = [
+    open_line_main = next(
         line
         for line in next_main_text.splitlines()
         if line.strip().startswith("2026-03-01")
-    ][0]
+    )
     assert "time: 00:00:00" in open_line_main
     assert "timezone: UTC+08:00" in open_line_main
     assert "clopen:" in open_line_main
@@ -1164,8 +1164,10 @@ async def test_verify_filters_by_period_and_file(
 
     assert code == 1
     assert capsys.readouterr().out.splitlines() == [
-        f"{journals[0].resolve()}:2026-06: missing_closing: "
-        "no closing balances transaction"
+        (
+            f"{journals[0].resolve()}:2026-06: missing_closing: "
+            "no closing balances transaction"
+        )
     ]
 
 

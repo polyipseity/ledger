@@ -20,8 +20,8 @@ from anyio import Semaphore, run_process
 
 """Public symbols exported by this module."""
 __all__ = (
-    "HledgerRunError",
     "MONTH_PATTERN",
+    "HledgerRunError",
     "first_line",
     "run_hledger",
 )

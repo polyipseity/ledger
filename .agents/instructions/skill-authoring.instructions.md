@@ -40,4 +40,4 @@ migrate                    130
 
 **Never.** No lessons file, no per-skill test directory, no dated narration, no harness mechanics such as subagent prompt blocks or tool names, no confidential data, and no wallet, card, or account number.
 
-**Tests.** Documentation contracts and repository-state invariants live in `tests/docs/`, so a skill directory never carries a `tests_*` directory of its own.
+**Tests.** Documentation contracts and repository-state invariants live in `tests/docs/`, so a skill directory never carries a `tests_*` directory of its own. One contract reads `ingest-*` tokens out of link targets and inline-code spans and requires each to name a skill directory.

@@ -27,4 +27,4 @@ applyTo: "**/*.alternatives.journal"
 
 ## Privacy
 
-A holding is named by its account, never by a wallet address, an exchange account number, or a transaction hash. A holding that would otherwise be named by one takes a UUID placeholder whose pair stays in `private.yaml`, exactly as `security.instructions.md` requires of any confidential name, and an agent that needs one resolved stops and asks.
+A holding is named by its account, never by a wallet address, an exchange account number, or a transaction hash. A holding that would otherwise be named by one takes a UUID placeholder whose pair stays in the encrypted mapping, exactly as `security.instructions.md` requires of any confidential name, and an agent that needs one resolved stops and asks.

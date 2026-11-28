@@ -72,7 +72,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 from functools import wraps
-from logging import INFO, basicConfig, info
+from logging import INFO, basicConfig, getLogger
 from os import PathLike, fspath
 from pathlib import Path as StdPath
 from typing import final
@@ -83,7 +83,7 @@ from pydantic import BaseModel, ConfigDict, RootModel, ValidationError
 
 from .utils.cache import JournalRunContext
 from .utils.files import file_update_if_changed, get_ledger_folder, get_script_folder
-from .utils.hledger import MONTH_PATTERN, first_line, run_hledger
+from .utils.hledger import MONTH_PATTERN, HledgerRunError, first_line, run_hledger
 from .utils.journals import (
     filter_journals_between,
     find_monthly_journals,
@@ -103,6 +103,9 @@ __all__ = (
     "verify",
     "verify_family",
 )
+
+"""Logger for informational messages from the close and verify commands."""
+logger = getLogger(__name__)
 
 """Account that receives the balancing side of every boundary transaction.
 
@@ -414,7 +417,7 @@ async def _process_journal(journal: PathLike[str]) -> None:
         year_str, month_str = p.parent.name.split("-")
         year = int(year_str)
         month = int(month_str)
-    except Exception:
+    except ValueError:
         raise ValueError(f"unable to parse year-month from {p.parent}")
 
     # closing date is the last day of the month at whatever day hledger
@@ -510,7 +513,7 @@ async def _process_journal(journal: PathLike[str]) -> None:
 
     next_exists = await Path(next_journal).exists()
     if not next_exists:
-        info(
+        logger.info(
             "next journal %s does not exist; creating and writing opening", next_journal
         )
 
@@ -597,11 +600,11 @@ async def close(args: Arguments) -> int:
     if args.files is not None:
         names = frozenset(args.files)
         journals = [journal for journal in journals if Path(journal).name in names]
-    info("journals:\n%s", format_journal_list(journals, max_items=8))
+    logger.info("journals:\n%s", format_journal_list(journals, max_items=8))
 
     async with JournalRunContext(Path(__file__), journals, cache=False) as run:
         if run.skipped:
-            info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
+            logger.info("skipped:\n%s", format_journal_list(run.skipped, max_items=8))
         overall_error = False
         # process one journal at a time so that an error in one file does not
         # cancel the other pending operations.  any failure is recorded and
@@ -610,9 +613,9 @@ async def close(args: Arguments) -> int:
         for journal in run.to_process:
             try:
                 await _process_journal(journal)
-            except Exception as e:
+            except (HledgerRunError, OSError, Unreadable, ValueError) as e:
                 overall_error = True
-                info("error processing %s: %s", journal, e)
+                logger.info("error processing %s: %s", journal, e)
         if overall_error:
             return 1
     return 0
@@ -1015,12 +1018,12 @@ async def verify(args: Arguments) -> int:
             raise ValueError(
                 f"journal filename {listed} matches no journal in the period"
             )
-    info("journals:\n%s", format_journal_list(journals, max_items=8))
+    logger.info("journals:\n%s", format_journal_list(journals, max_items=8))
 
     defects = await verify_family(journals, now_month)
     for defect in defects:
         print(f"{defect.journal}:{defect.month}: {defect.kind}: {defect.detail}")
-    info("%d boundary defect(s) for %s", len(defects), now_month)
+    logger.info("%d boundary defect(s) for %s", len(defects), now_month)
     return 1 if defects else 0
 
 

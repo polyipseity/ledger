@@ -5,9 +5,10 @@ A personal double-entry ledger in [hledger](https://hledger.org) plain text: jou
 ## Prerequisites
 
 - **git**
+- **gpg**: signs commits and carries the PGP leg of the SOPS recipient; the owner unlocks it.
 - **bun** — runs every task here; `package.json` pins the version in its `packageManager` field.
 - **uv** with **Python 3.13 or newer** — runs the scripts and the test suite. `pyproject.toml` requires 3.13, and `uv sync` downloads a matching interpreter when none is installed.
-- **gpg** — needed only to open or update the confidential mappings.
+- **sops** — the owner needs it to create and rotate the encrypted mapping; agents reach the mapping through `bun run secrets`.
 - **hledger** — nothing separate to install: `bun install` fetches the managed binary, and the scripts prefer it to any `hledger` on your `PATH`.
 
 ## Setup
@@ -35,9 +36,9 @@ CI (`.github/workflows/ci.yml`) installs the same way, then runs `bun run test` 
 
 ## Confidential data
 
-Journals name payees and accounts by UUID placeholder. Each placeholder resolves through `private.yaml`, which holds the real names, account numbers, and institutions. Only the gpg-encrypted `private.yaml.gpg` is committed; `.gitignore` excludes the plaintext file.
+Journals name payees and accounts by UUID placeholder. Each placeholder resolves through [secrets/mappings.yml](secrets/README.md), a SOPS-encrypted file whose keys stay readable while its values do not. The owner creates it once and rotates its recipients through `.sops.yaml`.
 
-Touch the mappings only when you are adding or changing one: decrypt with the `scripts/decrypt.*` wrapper, make the edit, then encrypt with `scripts/encrypt.*` before committing. A confidential value never belongs in a journal, a document, or a commit.
+`bun run secrets list` and `bun run secrets grep <pattern>` read keys without any identity. Values come from the daemon the owner starts with `uv run --locked -m scripts.secrets daemon`; `bun run secrets get <key>`, `reverse`, `set`, `unset`, and `status` go through it. A missing ledger secrets socket exits 3; a locked or expired daemon exits 4. Both tell the agent to wait for the owner. A confidential value never belongs in a journal, a document, or a commit.
 
 ## Editor setup
 
@@ -53,10 +54,12 @@ Markdown is linted by `markdownlint-cli2` and formatted by Prettier, configured 
 
 **`uv sync` did not finish.** It provisions the runtime dependencies and the dev group that `ruff`, `ty`, and `pytest` come from, so a partial sync fails the Python checks. Run `uv sync` by hand to see its error; `--locked` reproduces what CI installs from `uv.lock`.
 
-**`gpg` is missing.** Install it with `brew install gnupg` on macOS, `apt install gnupg` on Debian and Ubuntu, or an installer from [gnupg.org](https://www.gnupg.org) on Windows.
+**`sops` is missing.** The owner needs it to create or rotate the mapping. Agents read keys with `bun run secrets` without calling `sops`, and value commands report a missing daemon instead of a missing binary.
 
-**`gpg` has no key for the mappings.** `gpg --list-secret-keys` shows the keys this machine holds; `gpg --gen-key` creates one. `scripts/encrypt.sh` encrypts to the recipient its own line names, so a key that is not that recipient produces a mapping nothing here can open, and `scripts/decrypt.sh` prompts for the passphrase of a key that is.
+**`gpg` is locked.** The owner must unlock the keyring. Agents never import keys, unlock agents, or bypass the secrets daemon.
 
-**A task cannot find `bun`, `uv`, or `gpg`.** Every task reads `PATH`. `command -v bun uv gpg` names the ones your shell resolves.
+**A value command exits 3 or 4.** Exit 3 means the daemon socket is missing or unreachable; exit 4 means the daemon is locked or expired. `bun run secrets status` reports the daemon state; only the owner can start it again with the decryption identity.
+
+**A task cannot find `bun`, `uv`, or `sops`.** Every task reads `PATH`. `command -v bun uv sops` names the ones your shell resolves.
 
 **The shell scripts will not run on Windows.** Each module that ships a wrapper has a `.sh` and a `.bat` one side by side; both change to the repository root themselves, so either runs from any directory. There is no PowerShell script left to need an execution policy.
