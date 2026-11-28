@@ -1,0 +1,202 @@
+#!/usr/bin/env python
+"""Daemon that holds decrypted mapping values in memory for a bounded window.
+
+The owner starts this process with the decryption identity. Agents reach it
+over a private unix socket and never receive the identity or the whole file.
+"""
+
+import os
+import socketserver
+from collections.abc import Callable
+from dataclasses import dataclass
+from os import PathLike, fspath
+from pathlib import Path
+from socketserver import BaseRequestHandler
+from types import TracebackType
+from typing import Literal, Protocol, Self, cast, override
+
+from pydantic import BaseModel, TypeAdapter
+
+from .utils.secret_index import near_matches
+
+"""Public symbols exported by this module."""
+__all__ = (
+    "Request",
+    "Response",
+    "serve",
+    "socket_path",
+)
+
+
+class Request(BaseModel):
+    """One newline-terminated request from the CLI."""
+
+    op: Literal["get", "reverse", "reverse_near", "set", "unset", "status"]
+    key: str | None = None
+    value: str | None = None
+
+
+class Response(BaseModel):
+    """One newline-terminated response from the daemon."""
+
+    ok: bool
+    data: str | list[str] | list[tuple[str, int, int]] | None = None
+    error: str | None = None
+
+
+class _UnixServer(Protocol):
+    """Server surface used by :func:`serve` on POSIX platforms."""
+
+    def __init__(self, server_address: str, handler: type[BaseRequestHandler]) -> None:
+        """Bind the server to a socket path."""
+
+    def __enter__(self) -> Self:
+        """Enter the server's cleanup scope."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool | None:
+        """Close the server on scope exit."""
+        return None
+
+    def serve_forever(self) -> None:
+        """Serve requests until shutdown is called."""
+
+    def shutdown(self) -> None:
+        """Stop the serving loop from another thread."""
+
+
+"""Typeshed omits the POSIX-only class on Windows; the runtime call is unchanged."""
+_UnixStreamServer = cast("type[_UnixServer]", vars(socketserver)["UnixStreamServer"])
+
+
+@dataclass
+class _State:
+    """Decrypted values and the timestamps that bound their lifetime."""
+
+    values: dict[str, str]
+    mtime_ns: int
+    started: float
+    touched: float
+    locked: bool = False
+
+
+def socket_path() -> Path:
+    """Return the socket path, preferring the owner's runtime directory."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime:
+        return Path(runtime) / "ledger-secrets.sock"
+    return Path(__file__).parent / "utils" / "__pycache__" / "secrets.sock"
+
+
+def _decrypt(runner: Callable[..., str], file: str) -> dict[str, str]:
+    """Decrypt the mapping once and validate the JSON as string pairs."""
+    text = runner(["sops", "--decrypt", "--output-type", "json", file])
+    return TypeAdapter(dict[str, str]).validate_json(text)
+
+
+def _refresh(state: _State, runner: Callable[..., str], file: str) -> None:
+    """Replace the in-memory mapping with a fresh decrypt of ``file``."""
+    state.values.clear()
+    state.values.update(_decrypt(runner, file))
+    state.mtime_ns = os.stat(file).st_mtime_ns
+
+
+def _dispatch(
+    request: Request,
+    state: _State,
+    runner: Callable[..., str],
+    file: str,
+) -> Response:
+    """Answer one validated request against the current in-memory values."""
+    if request.op == "status":
+        return Response(ok=True, data="unlocked")
+
+    if request.op == "get":
+        if request.key is None:
+            return Response(ok=False, error="missing key")
+        value = state.values.get(request.key)
+        if value is None:
+            return Response(ok=False, error="unknown key")
+        return Response(ok=True, data=value)
+
+    if request.op == "reverse":
+        if request.value is None:
+            return Response(ok=False, error="missing value")
+        keys = [key for key, value in state.values.items() if value == request.value]
+        return Response(ok=True, data=keys)
+
+    if request.op == "reverse_near":
+        if request.value is None:
+            return Response(ok=False, error="missing value")
+        return Response(ok=True, data=list(near_matches(request.value, state.values)))
+
+    if request.op == "set":
+        if request.key is None or request.value is None:
+            return Response(ok=False, error="missing key or value")
+        runner(
+            ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
+            input=request.value,
+        )
+        _refresh(state, runner, file)
+        return Response(ok=True)
+
+    if request.key is None:
+        return Response(ok=False, error="missing key")
+    runner(["sops", "unset", file, f'["{request.key}"]'])
+    _refresh(state, runner, file)
+    return Response(ok=True)
+
+
+def serve(
+    path: PathLike[str],
+    *,
+    file: PathLike[str],
+    runner: Callable[..., str],
+    clock: Callable[[], float],
+    idle: float = 600,
+    hard: float = 7200,
+) -> None:
+    """Decrypt once, then serve bounded reads and owner-mediated writes."""
+    file_name = fspath(file)
+    socket_name = fspath(path)
+    started = clock()
+    state = _State(
+        values=_decrypt(runner, file_name),
+        mtime_ns=os.stat(file_name).st_mtime_ns,
+        started=started,
+        touched=started,
+    )
+
+    class Handler(BaseRequestHandler):
+        """Read one JSON line and write one JSON line for each connection."""
+
+        @override
+        def handle(self) -> None:
+            """Validate the request, apply the timeout rules, and respond."""
+            stream = self.request.makefile("rb")
+            line = stream.readline()
+            request = Request.model_validate_json(line.decode("utf-8"))
+            now = clock()
+            if (
+                state.locked
+                or now - state.touched >= idle
+                or now - state.started >= hard
+            ):
+                state.locked = True
+                state.values.clear()
+                response = Response(ok=False, error="locked")
+            else:
+                state.touched = now
+                if os.stat(file_name).st_mtime_ns != state.mtime_ns:
+                    _refresh(state, runner, file_name)
+                response = _dispatch(request, state, runner, file_name)
+            self.request.sendall((response.model_dump_json() + "\n").encode("utf-8"))
+
+    with _UnixStreamServer(socket_name, Handler) as server:
+        os.chmod(socket_name, 0o600)
+        server.serve_forever()
