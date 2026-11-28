@@ -5,12 +5,8 @@ Keys are readable without any identity because SOPS leaves YAML keys in
 plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
 call ``sops``. Value-dependent commands speak one JSON line at a time to the
 owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
-identity themselves. A locked daemon makes all of them exit 4 with one line
-that tells the agent to wait for the owner.
-
-``migrate`` is owner-run. It flattens a nested source mapping, encrypts the
-flat file through ``sops encrypt`` with the recipients selected by
-``.sops.yaml``, and refuses to overwrite an existing mapping.
+identity themselves. A missing socket exits 3 and a locked daemon exits 4;
+both print one pause line that tells the agent to wait for the owner.
 """
 
 import re
@@ -21,17 +17,12 @@ from collections.abc import Callable, Sequence
 from os import PathLike, fspath
 from pathlib import Path
 from socket import SOCK_STREAM, socket
-from subprocess import CalledProcessError, run
-from tempfile import TemporaryDirectory
+from subprocess import run
 from time import monotonic
 from typing import TextIO, cast
 
-from pydantic import BaseModel, Field
-from pydantic_yaml import parse_yaml_raw_as
-from ruamel.yaml.error import YAMLError
-
 from . import secretsd
-from .utils.secret_index import flatten_code_words, read_keys
+from .utils.secret_index import read_keys
 
 """Public symbols exported by this module."""
 __all__ = (
@@ -41,7 +32,6 @@ __all__ = (
     "grep_main",
     "list_main",
     "main",
-    "migrate_main",
     "parser",
     "reverse_main",
     "set_main",
@@ -59,26 +49,6 @@ LOCKED_LINE = (
 
 """Typeshed omits the POSIX-only constant on Windows; this command runs on POSIX."""
 _AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
-
-
-class _KeyGroup(BaseModel):
-    """One SOPS key group, holding recipients for each age and PGP leg."""
-
-    age: list[str] = Field(default_factory=list)
-    pgp: list[str] = Field(default_factory=list)
-
-
-class _CreationRule(BaseModel):
-    """A SOPS creation rule, selected here by its path regex."""
-
-    path_regex: str | None = None
-    key_groups: list[_KeyGroup] = Field(default_factory=list)
-
-
-class _Config(BaseModel):
-    """The parts of `.sops.yaml` needed to choose encryption recipients."""
-
-    creation_rules: list[_CreationRule] = Field(default_factory=list)
 
 
 def _run_sops(args: list[str], input: str | None = None) -> str:
@@ -235,83 +205,6 @@ def status_main(*, path: PathLike[str] | None = None, out: TextIO | None = None)
     return _send(secretsd.Request(op="status"), path=path, out=out)
 
 
-def _recipients(root: PathLike[str]) -> tuple[str, str]:
-    """Return comma-separated age recipients and PGP fingerprints from config."""
-    config_path = Path(root) / ".sops.yaml"
-    config = parse_yaml_raw_as(_Config, config_path.read_text(encoding="utf-8"))
-    rule = next(
-        (
-            candidate
-            for candidate in config.creation_rules
-            if candidate.path_regex
-            and re.search(candidate.path_regex, "secrets/mappings.yml")
-        ),
-        None,
-    )
-    if rule is None or not rule.key_groups:
-        raise ValueError("no SOPS creation rule for secrets/mappings.yml")
-    group = rule.key_groups[0]
-    if not group.age or not group.pgp:
-        raise ValueError("SOPS creation rule needs age and pgp recipients")
-    return ",".join(group.age), ",".join(group.pgp)
-
-
-def migrate_main(
-    source: PathLike[str],
-    *,
-    root: PathLike[str] | None = None,
-    runner: Callable[..., str] = _run_sops,
-    out: TextIO | None = None,
-) -> int:
-    """Flatten a nested source and encrypt it once, printing only the key count."""
-    stream = sys.stdout if out is None else out
-    base = MAPPING_FILE.parent.parent if root is None else Path(root)
-    target = base / "secrets" / "mappings.yml"
-    config_path = base / ".sops.yaml"
-    try:
-        if target.exists():
-            raise FileExistsError(f"refusing to overwrite {fspath(target)}")
-        text = Path(source).read_text(encoding="utf-8")
-        # pydantic_yaml's TypeVar is BaseModel-bound, but its TypeAdapter path
-        # accepts a plain container type. The cast changes no runtime argument.
-        document = cast(
-            "dict[str, object]",
-            parse_yaml_raw_as(cast("type[BaseModel]", dict[str, object]), text),
-        )
-        flat = flatten_code_words(document)
-        age, pgp = _recipients(base)
-        with TemporaryDirectory(prefix="secrets-migrate-", dir=fspath(base)) as temp:
-            plaintext = Path(temp) / "plaintext.yml"
-            plaintext.write_text(
-                "".join(f"{key}: {value}\n" for key, value in flat.items()),
-                encoding="utf-8",
-            )
-            runner(
-                [
-                    "sops",
-                    "encrypt",
-                    "--config",
-                    fspath(config_path),
-                    "--age",
-                    age,
-                    "--pgp",
-                    pgp,
-                    "--input-type",
-                    "yaml",
-                    "--output-type",
-                    "yaml",
-                    "--output",
-                    fspath(target),
-                    fspath(plaintext),
-                ]
-            )
-    except (CalledProcessError, OSError, TypeError, ValueError, YAMLError) as exc:
-        _print_error(str(exc))
-        return 3
-    print(len(flat), file=stream)
-    return 0
-
-
 def daemon_main(
     *,
     path: PathLike[str] | None = None,
@@ -344,10 +237,6 @@ def parser() -> ArgumentParser:
     unset = subcommands.add_parser("unset", help="remove one key")
     unset.add_argument("key", help="exact UUID key")
     subcommands.add_parser("status", help="print the daemon's status")
-    migrate = subcommands.add_parser(
-        "migrate", help="owner-run: flatten and encrypt a source mapping"
-    )
-    migrate.add_argument("source", help="nested YAML source file")
     subcommands.add_parser("daemon", help="owner-run: serve decrypted values")
     return command_parser
 
@@ -373,8 +262,6 @@ def main(argv: Sequence[str]) -> int:
         return unset_main(args.key)
     if command == "status":
         return status_main()
-    if command == "migrate":
-        return migrate_main(args.source)
     if command == "daemon":
         return daemon_main()
     return 2

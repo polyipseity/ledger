@@ -44,33 +44,6 @@ LOCKED_LINE = (
     "Mapping is locked. Pause and wait for the owner to restart scripts.secrets daemon."
 )
 
-"""Placeholder age recipient written to the test's SOPS config."""
-AGE_RECIPIENT = "age1example0000000000000000000000000000000000000000"
-
-"""Placeholder PGP fingerprint written to the test's SOPS config."""
-PGP_FINGERPRINT = "F000000000000000000000000000000000000000000000000000000000000000"
-
-"""Nested migration source with one container and two UUID pairs."""
-NESTED_SOURCE = """\
-code words:
-  11111111-1111-1111-1111-111111111111: ENC[alpha]
-  22222222-2222-2222-2222-222222222222: ENC[bravo]
-"""
-
-"""Config shape that Task 5 will write, with two recipients in one group."""
-SOPS_CONFIG = f"""\
-keys:
-  age_primary: &age_primary
-    - {AGE_RECIPIENT}
-  pgp_primary: &pgp_primary
-    - {PGP_FINGERPRINT}
-creation_rules:
-  - path_regex: secrets[/\\\\].*\\.yml$
-    key_groups:
-      - age: *age_primary
-        pgp: *pgp_primary
-"""
-
 """Typeshed omits the POSIX-only constant on Windows; these tests run on POSIX."""
 AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
 
@@ -309,74 +282,6 @@ def test_absent_daemon_exits_three(
     assert capsys.readouterr().out == ""
 
 
-def test_migrate_main_flattens_source_and_encrypts_with_config_recipients(
-    tmp_path: PathLike[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Migration flattens, encrypts with configured recipients, and counts keys."""
-    root = Path(tmp_path)
-    (root / "secrets").mkdir()
-    source = root / "private.yml"
-    source.write_text(NESTED_SOURCE, encoding="utf-8")
-    config = root / ".sops.yaml"
-    config.write_text(SOPS_CONFIG, encoding="utf-8")
-    target = root / "secrets" / "mappings.yml"
-    runner = RecordingRunner()
-
-    assert secrets.migrate_main(source, root=root, runner=runner) == 0
-    assert capsys.readouterr().out == "2\n"
-    assert target.read_text(encoding="utf-8") == "encrypted marker\n"
-    assert runner.calls[0][1] is None
-    args = runner.calls[0][0]
-    assert args[:-1] == [
-        "sops",
-        "encrypt",
-        "--config",
-        fspath(config),
-        "--age",
-        AGE_RECIPIENT,
-        "--pgp",
-        PGP_FINGERPRINT,
-        "--input-type",
-        "yaml",
-        "--output-type",
-        "yaml",
-        "--output",
-        fspath(target),
-    ]
-    assert runner.temp_text == (f"{FIRST_KEY}: ENC[alpha]\n{SECOND_KEY}: ENC[bravo]\n")
-    assert Path(args[-1]) != target
-
-
-def test_migrate_main_refuses_to_overwrite(
-    tmp_path: PathLike[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    """An existing encrypted mapping is never replaced by migration."""
-    root = Path(tmp_path)
-    (root / "secrets").mkdir()
-    source = root / "private.yml"
-    source.write_text(NESTED_SOURCE, encoding="utf-8")
-    (root / ".sops.yaml").write_text(SOPS_CONFIG, encoding="utf-8")
-    target = root / "secrets" / "mappings.yml"
-    target.write_text("unchanged\n", encoding="utf-8")
-    runner = RecordingRunner()
-
-    assert secrets.migrate_main(source, root=root, runner=runner) == 3
-    assert runner.calls == []
-    assert target.read_text(encoding="utf-8") == "unchanged\n"
-    assert capsys.readouterr().out == ""
-
-
-def test_migrate_main_missing_source_exits_three(
-    tmp_path: PathLike[str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A missing migration source is a file failure with code 3."""
-    root = Path(tmp_path)
-    runner = RecordingRunner()
-    assert secrets.migrate_main(root / "absent.yml", root=root, runner=runner) == 3
-    assert runner.calls == []
-    assert capsys.readouterr().out == ""
-
-
 def test_daemon_main_calls_serve_with_cli_dependencies(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -415,3 +320,8 @@ def test_main_dispatches_list_and_rejects_unknown_command(
     assert capsys.readouterr().out == f"{FIRST_KEY}\n{SECOND_KEY}\n"
     assert secrets.main(["unknown"]) == 2
     capsys.readouterr()
+
+
+def test_migrate_command_is_retired() -> None:
+    """The one-off migration is documented for the owner, not exposed as a command."""
+    assert secrets.main(["migrate", "source.yml"]) == 2
