@@ -9,43 +9,16 @@ from pydantic_yaml import parse_yaml_raw_as
 
 """Public symbols exported by this module."""
 __all__ = (
-    "flatten_code_words",
     "longest_common_substring",
     "near_matches",
     "read_keys",
 )
-
-"""Top-level section that carries the nested UUID-to-code-word mapping."""
-_CODE_WORDS = "code words"
 
 """SOPS metadata key, which is never a UUID."""
 _SOPS_METADATA = "sops"
 
 """Shortest needle or value considered by a near search."""
 _MIN_LENGTH = 8
-
-
-def flatten_code_words(document: Mapping[str, object]) -> dict[str, str]:
-    """Flatten the `code words` section into a flat UUID-to-value mapping.
-
-    An unexpected top-level key is reported by name instead of being dropped,
-    since silently skipping it would lose entries during migration.
-    """
-    unexpected = next((key for key in document if key != _CODE_WORDS), None)
-    if unexpected is not None:
-        raise ValueError(f"unexpected top-level key: {unexpected}")
-
-    raw_section = document.get(_CODE_WORDS, {})
-    if not isinstance(raw_section, Mapping):
-        raise TypeError(f"{_CODE_WORDS} must be a mapping")
-    section = cast(Mapping[str, object], raw_section)
-
-    flat: dict[str, str] = {}
-    for key, value in section.items():
-        if not isinstance(value, str):
-            raise TypeError(f"non-string value for key: {key}")
-        flat[key] = value
-    return flat
 
 
 def read_keys(text: str) -> tuple[str, ...]:

@@ -22,5 +22,5 @@ Five tools make up the machine surface. `README.md` holds the human install step
 - **`No module named 'scripts'`** — the module was run outside the repository root. The package imports relatively, so it runs only as `-m scripts.<mod>` from that root, or through its `bun run` name.
 - **`uv sync` refuses the interpreter** — `pyproject.toml` requires Python 3.13. Install one with `uv python install 3.13`, then run `uv sync` again.
 - **`ruff` or `ty` is missing** — both come from the dev group that `uv sync` installs, and `bun run check:py` runs `ruff check`, `ruff format --check`, and `ty check`.
-- **A value command exits 3 or 4** — exit 3 means the daemon socket is missing or unreachable; exit 4 means the daemon is locked or expired. Both tell the agent to pause and wait for the owner. No agent-side fix exists.
-- **`gpg` cannot unlock a key** — signing and PGP decryption stop at the owner's keyring. Report the failure and wait for the owner; agents do not import keys or bypass the daemon.
+- **A value command exits 3 or 4**: exit 3 means the daemon socket is missing or unreachable; exit 4 means the daemon is locked or expired. Both tell the agent to pause and wait for the owner. No agent-side fix exists.
+- **`gpg` cannot unlock a key**: signing and PGP decryption stop at the owner's keyring. Report the failure and wait for the owner; agents do not import keys or bypass the daemon.

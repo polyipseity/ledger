@@ -5,7 +5,7 @@ A personal double-entry ledger in [hledger](https://hledger.org) plain text: jou
 ## Prerequisites
 
 - **git**
-- **gpg** — signs commits and carries the PGP leg of the SOPS recipient; the owner unlocks it.
+- **gpg**: signs commits and carries the PGP leg of the SOPS recipient; the owner unlocks it.
 - **bun** — runs every task here; `package.json` pins the version in its `packageManager` field.
 - **uv** with **Python 3.13 or newer** — runs the scripts and the test suite. `pyproject.toml` requires 3.13, and `uv sync` downloads a matching interpreter when none is installed.
 - **sops** — the owner needs it to create and rotate the encrypted mapping; agents reach the mapping through `bun run secrets`.

@@ -50,30 +50,6 @@ _THRESHOLDS: tuple[tuple[int, int, int], ...] = (
 )
 
 
-def test_flatten_code_words_returns_only_uuid_pairs() -> None:
-    """Only the nested UUID-to-value pairs survive flattening."""
-    document = {
-        "code words": {
-            "11111111-1111-1111-1111-111111111111": "ENC[one]",
-            "22222222-2222-2222-2222-222222222222": "ENC[two]",
-        }
-    }
-    assert secret_index.flatten_code_words(document) == {
-        "11111111-1111-1111-1111-111111111111": "ENC[one]",
-        "22222222-2222-2222-2222-222222222222": "ENC[two]",
-    }
-
-
-def test_flatten_code_words_names_an_unexpected_key() -> None:
-    """An unexpected top-level key raises ValueError naming that key."""
-    document = {
-        "code words": {"11111111-1111-1111-1111-111111111111": "ENC[one]"},
-        "surprise": "ENC[unexpected]",
-    }
-    with pytest.raises(ValueError, match="surprise"):
-        secret_index.flatten_code_words(document)
-
-
 def test_read_keys_returns_uuid_keys_in_file_order() -> None:
     """read_keys yields top-level UUID keys in order, not values or sops metadata."""
     assert secret_index.read_keys(_SOPS_TEXT) == (
@@ -160,17 +136,3 @@ def test_near_matches_cap_at_ten() -> None:
         for index in range(10)
     )
     assert total == 12
-
-
-def test_near_matches_reports_total_before_cap() -> None:
-    """The matcher returns capped rows and the full match count."""
-    values = {
-        f"00000000-0000-0000-0000-0000000000{index:02d}": "abcdefgh"
-        for index in reversed(range(12))
-    }
-    rows, total = secret_index.near_matches("abcdefgh", values)
-    assert total == 12
-    assert rows == tuple(
-        (f"00000000-0000-0000-0000-0000000000{index:02d}", 100, 8)
-        for index in range(10)
-    )

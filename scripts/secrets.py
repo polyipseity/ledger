@@ -6,7 +6,7 @@ plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
 call ``sops``. Value-dependent commands speak one JSON line at a time to the
 owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
 identity themselves. A missing socket exits 3 and a locked daemon exits 4.
-Both print `PAUSE_LINE`, which tells the agent to wait for the owner.
+Both print the same pause line, which tells the agent to wait for the owner.
 """
 
 import re
