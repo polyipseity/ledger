@@ -51,6 +51,7 @@ Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, an
 - `ingest-currency` — a conversion's equity pair, the printed rate, and the postings around them.
 - `ingest-food` — a receipt's printed itemization, modifiers, fees, vouchers, and meal timing.
 - `ingest-import` — locating an outside source, parsing it mechanically, and proving a second run adds nothing.
+- `ingest-income` — money in: revenue against reversal, gross against withheld, and the account that received it.
 - `ingest-lending` — loans, repayments, and shared bills, including the three friend-sharing shapes.
 - `ingest-octopus` — card rows: the mandatory payee mapping, the reload pair, and updating an entry without rewriting it.
 - `ingest-payee` — resolving a printed name to a declared payee, its UUID mask, and the identifiers ahead of it.

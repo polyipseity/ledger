@@ -19,6 +19,7 @@ ingest-attachments         60
 ingest-currency            80
 ingest-food                120
 ingest-import              110
+ingest-income              90
 ingest-lending             110
 ingest-octopus             120
 ingest-payee               90
