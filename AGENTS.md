@@ -75,6 +75,7 @@ Each row is `.agents/instructions/<name>.instructions.md`.
 - `security` — confidential data, the SOPS custody boundary, and UUID privacy.
 - `skill-authoring` — the budgets, the section skeleton, and the one-rule-one-file boundary every skill obeys.
 - `transaction-format` — hledger syntax, status markers, alignment, assertions, and posting order.
+- `workspace` — the gitignored private working area: what may sit there, and what nothing tracked may link into.
 
 ## Code conventions
 

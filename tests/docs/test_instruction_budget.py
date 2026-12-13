@@ -9,6 +9,10 @@ Skill files and data files load on demand and stay outside this contract.
 from os import PathLike
 from pathlib import Path
 
+from pytest import MonkeyPatch
+
+from tests.docs import test_doc_contracts
+
 """Public symbols exported by this module (none)."""
 __all__ = ()
 
@@ -17,6 +21,9 @@ REPO_ROOT = Path(__file__).parents[2]
 
 """The combined byte ceiling for `AGENTS.md` and the instruction files."""
 INSTRUCTION_BUDGET_BYTES = 100_000
+
+"""The gitignored private workspace, which no tracked document may link."""
+WORKSPACE_DIR = REPO_ROOT / ".agents" / "workspace"
 
 
 def instruction_files(root: PathLike[str]) -> list[Path]:
@@ -73,3 +80,51 @@ def test_the_instruction_tree_stays_inside_the_budget() -> None:
     assert total <= INSTRUCTION_BUDGET_BYTES, (
         f"{total} bytes exceeds the {INSTRUCTION_BUDGET_BYTES} byte instruction budget"
     )
+
+
+def test_no_tracked_file_links_the_private_workspace() -> None:
+    """A tracked document never points into the gitignored workspace."""
+    sources = [REPO_ROOT / "AGENTS.md", REPO_ROOT / "README.md"]
+    sources.extend(
+        document
+        for document in sorted((REPO_ROOT / ".agents").rglob("*.md"))
+        if WORKSPACE_DIR not in document.parents
+    )
+    policy = REPO_ROOT / ".agents" / "instructions" / "workspace.instructions.md"
+    offenders = [
+        document
+        for document in sources
+        if ".agents/workspace/" in document.read_text(encoding="UTF-8")
+        and document != policy
+    ]
+    assert not offenders, f"these files point into the workspace: {offenders}"
+
+
+def test_the_document_scan_skips_the_private_workspace(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """A workspace note full of unresolvable paths never fails a contract.
+
+    The tree is a temporary one, because the real workspace is empty and
+    gitignored: a scan of it holds no workspace document whether the filter
+    runs or not. The last assertion names the note the unfiltered scan would
+    return, so removing the filter fails this test.
+    """
+    root = Path(tmp_path)
+    agents = root / ".agents"
+    instruction = agents / "instructions" / "one.instructions.md"
+    note = agents / "workspace" / "sources" / "note.md"
+    instruction.parent.mkdir(parents=True)
+    note.parent.mkdir(parents=True)
+    (root / "AGENTS.md").write_text("# Agents\n", encoding="UTF-8")
+    instruction.write_text("# One\n", encoding="UTF-8")
+    note.write_text("`nowhere/missing.md`\n", encoding="UTF-8")
+    monkeypatch.setattr(test_doc_contracts, "REPO_ROOT", root)
+    monkeypatch.setattr(test_doc_contracts, "AGENTS_DIR", agents)
+    monkeypatch.setattr(test_doc_contracts, "WORKSPACE_DIR", agents / "workspace")
+    scanned = test_doc_contracts._path_documents()
+    assert root / "AGENTS.md" in scanned
+    assert instruction in scanned
+    assert note not in scanned
+    assert note in sorted(agents.rglob("*.md"))

@@ -42,6 +42,9 @@ REPO_ROOT = Path(__file__).parents[2]
 """The agent-customization tree every contract below governs."""
 AGENTS_DIR = REPO_ROOT / ".agents"
 
+"""The gitignored private workspace, which no documentation contract reads."""
+WORKSPACE_DIR = AGENTS_DIR / "workspace"
+
 """The prompt sources, which the OpenCode command mirror must copy byte for byte."""
 PROMPTS_DIR = AGENTS_DIR / "prompts"
 
@@ -102,7 +105,12 @@ _INGEST_TOKEN = re.compile(r"ingest-[a-z][a-z0-9-]*")
 """The punctuation a table cell wraps a command spelling in."""
 _CELL_PUNCTUATION = "`*_()[],.;:'\""
 
-"""The link prefixes exempt from path resolution."""
+"""The link prefixes exempt from path resolution.
+
+The runtime cache, the runtime output tree, and the gitignored private workspace
+are absent from a fresh checkout by design, so a document may name them without
+resolving.
+"""
 _PATH_EXEMPT_PREFIXES = (
     "#",
     "http://",
@@ -110,6 +118,7 @@ _PATH_EXEMPT_PREFIXES = (
     "mailto:",
     "scripts/utils/__pycache__/",
     "sources/output/",
+    ".agents/workspace/",
 )
 
 """Characters that make an inline-code span a placeholder rather than a path."""
@@ -292,7 +301,11 @@ def _path_documents() -> list[Path]:
     return [
         REPO_ROOT / "AGENTS.md",
         REPO_ROOT / "README.md",
-        *sorted(AGENTS_DIR.rglob("*.md")),
+        *sorted(
+            document
+            for document in AGENTS_DIR.rglob("*.md")
+            if WORKSPACE_DIR not in document.parents
+        ),
     ]
 
 
@@ -789,6 +802,21 @@ def test_runtime_path_exemptions_do_not_exempt_tracked_paths(
         "`scripts/utils/__pycache__/cache.cache.json`\n"
         "`sources/output/`\n"
         "`definitely/missing/file.txt`\n"
+    )
+    violations = _path_violations(document)
+    assert len(violations) == 1
+    assert "definitely/missing/file.txt" in violations[0]
+
+
+def test_workspace_exemption_does_not_exempt_tracked_paths(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Let the gitignored workspace pass while a missing tracked path still fails."""
+    monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", Path(tmp_path))
+    document = Path(tmp_path) / "probe.md"
+    document.write_text(
+        "`.agents/workspace/sources/probe.md`\n`definitely/missing/file.txt`\n"
     )
     violations = _path_violations(document)
     assert len(violations) == 1
