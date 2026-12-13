@@ -111,10 +111,10 @@ def cache_file_path() -> PathLike[str]:
 async def read_script_cache() -> CacheModel:
     """Read and validate the cache file and return a :class:`CacheModel`.
 
-    A missing file, a blank file, and a file that fails the model's validation
-    each return an empty cache, and a validation failure logs a warning that
-    names the file. Any other read error propagates, because a permissions or
-    IO fault is not an absent cache.
+    A missing file, a blank file, and a file that fails the model's parse or
+    validation each return an empty cache, and a parse or validation failure
+    logs a warning that names the file. Any other read error propagates,
+    because a permissions or IO fault is not an absent cache.
     """
     cache_path = Path(cache_file_path())
     try:

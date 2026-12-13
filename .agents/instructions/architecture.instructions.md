@@ -62,7 +62,7 @@ preludes/
 
 ## Script discovery
 
-See `.agents/instructions/developer-workflows.instructions.md` for the canonical script usage policy and `AGENTS.md` for the command table, the invocation law, and the exit codes.
+See `.agents/instructions/developer-workflows.instructions.md` for what runs behind the commands and `AGENTS.md` for the command table, the invocation law, and the exit codes.
 
 ## The agent layer
 
