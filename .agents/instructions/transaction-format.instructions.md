@@ -47,7 +47,7 @@ Two spaces between an account and its amount, and two spaces between an amount a
 
 ## Posting order
 
-Credit postings before debit postings within a transaction: the account that gave up value, then the account that took it.
+Debit postings before credit postings within a transaction: the account that took the value, then the account that gave it up.
 
 ## Worked examples
 
@@ -64,7 +64,7 @@ A conversion: each commodity sums to zero across the transaction, both legs sit 
 ```hledger
 2025-01-19 Example Exchange  ; activity: transfer, time: 10:15, timezone: UTC+08:00
     assets:cash                               100.00 USD
-    equity:conversions:HKD-USD:USD           -100.00 USD  ; rate: 7.78000
     equity:conversions:HKD-USD:HKD            778.00 HKD
+    equity:conversions:HKD-USD:USD           -100.00 USD  ; rate: 7.78000
     assets:banks:<bank-uuid>:HKD savings     -778.00 HKD
 ```

@@ -39,7 +39,7 @@ The run is idempotent by construction: a second pass over the same source report
 
 A later source corrects, completes, or contradicts an entry an earlier source produced, and the entry is edited rather than duplicated. The more specific source wins a field, on the confirmation the owning aspect requires: a statement wins the time, the date, and the amount it prints, a receipt wins the items and the printed venue, and a confirmation wins the time.
 
-Two equally specific sources that disagree stop the row, and so does a difference that moves a month boundary. Each applied correction is an `update` in the report with the value before and after, and the superseded value is kept in the workspace so the owner can see what changed and why. A correction that lands in a month already closed goes through the boundary repair `../migrate/SKILL.md` owns, because editing the entry there breaks the closing block and the opening that follows it.
+Two equally specific sources that disagree stop the row. Each applied correction is an `update` in the report with the value before and after, and the superseded value is kept in the workspace so the owner can see what changed and why. A date that moves an entry across a month boundary is confirmed like any other date change, and when the closed month loses the entry the move goes through the boundary repair `../migrate/SKILL.md` owns, because editing there breaks the closing block and the opening that follows it.
 
 ## Matching procedure
 

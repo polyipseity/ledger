@@ -834,9 +834,9 @@ def test_workspace_exemption_does_not_exempt_tracked_paths(
 def test_no_document_names_the_retired_sources_tree() -> None:
     """Assert no agent-facing document names the `sources/` tree the owner folded away.
 
-    The originals now live inside the gitignored workspace, which no document
-    may point into by name, so a document that still says `sources/` sends a
-    reader looking for a tree that is not there.
+    The originals now live inside the gitignored workspace, which no other
+    document may point into by name, so a document that still says `sources/`
+    sends a reader looking for a tree that is not there.
     """
     offenders = [
         document.relative_to(REPO_ROOT).as_posix()
@@ -936,6 +936,7 @@ def test_statement_states_the_two_minute_window_and_no_silent_update() -> None:
     assert "moves the counterpart posting" in rules
     assert "without appearing in the report" not in rules
     assert "The only fields a match may change are" not in rules
+    assert "silently" not in rules
 
 
 def test_examples_bank_headers_keep_the_formatter_order() -> None:

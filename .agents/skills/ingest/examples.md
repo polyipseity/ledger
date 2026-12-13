@@ -471,7 +471,7 @@ Note how the first transaction moves commodities out of the temporary `assets:re
 
 ## 10. Income: salary and card refund
 
-A payslip prints net pay, and the net is the revenue with the tax already gone:
+A payslip that prints only the net is the net-only case: the net is the revenue with the tax already gone, and nothing is reconstructed.
 
 ```hledger
 2026-06-30 <employer-uuid>  ; activity: paycheck, time: 12:00:00, timezone: UTC+08:00
@@ -487,7 +487,7 @@ A card prints `REFUND` for a meal bought earlier, so the reversal posts against 
     liabilities:credit cards:<uuid>           50.00 HKD
 ```
 
-Notes: a refund paid to a counterparty through a platform is the platform aspect's; a net-only figure posts what arrived and the difference is never invented. A payslip that prints a withholding as well posts the gross and the withholding only where a declared account carries it; with no such account the row stops, and nothing is invented.
+Notes: a refund paid to a counterparty through a platform is the platform aspect's; a net-only figure posts what arrived and invents nothing. A payslip that prints a withholding as well posts the gross and the withholding only where a declared account carries it; with no such account the row stops.
 
 ## 11. Own-account transfer
 
