@@ -79,7 +79,7 @@ def list_main(file: PathLike[str] | None = None, *, out: TextIO | None = None) -
     try:
         text = Path(source).read_text(encoding="utf-8")
         keys = read_keys(text)
-    except (OSError, ValidationError) as exc:
+    except (OSError, UnicodeDecodeError, ValidationError) as exc:
         _print_error(str(exc))
         return 3
     for key in keys:
@@ -104,7 +104,7 @@ def grep_main(
     try:
         text = Path(source).read_text(encoding="utf-8")
         keys = read_keys(text)
-    except (OSError, ValidationError) as exc:
+    except (OSError, UnicodeDecodeError, ValidationError) as exc:
         _print_error(str(exc))
         return 3
     for key in keys:
