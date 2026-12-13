@@ -27,7 +27,7 @@ Take these fields off the source before anything is written, and note for each w
 Four actions, decided per claim, each with the test that selects it:
 
 1. **no action** when an existing entry already encodes every claim the source supplies — the same date, amount, payee, items, identifiers, and timing metadata. Report the matched entry and edit nothing.
-2. **update** when a match exists and the source adds or corrects a field: seconds on `time:`, a `duration:`, item lines, a printed identifier, a payee mapping, an amount the source contradicts. Patch the minimum lines and preserve every line the source does not contradict; which fields a match may touch is the matching aspect's to say, and `../ingest-statement/SKILL.md` and `../ingest-octopus/SKILL.md` both state it for their own rows.
+2. **update** when a match exists and the source adds or corrects a field: a clock difference inside the aspect's window, a `duration:`, item lines, a printed identifier, a payee mapping, an amount the source contradicts. Patch the minimum lines and preserve every line the source does not contradict; which fields a match may touch is the matching aspect's to say, and `../ingest-statement/SKILL.md` and `../ingest-octopus/SKILL.md` both state it for their own rows.
 3. **add** when no entry in the ledger accounts for the claim.
 4. **remove** only for a duplicate, a source the owner has withdrawn, or an entry no source can repair, always through `../ingest-remove/SKILL.md`, whose evidence test and balance sweep run before anything is deleted.
 
@@ -37,9 +37,9 @@ The run is idempotent by construction: a second pass over the same source report
 
 ## Later documents
 
-A later source corrects, completes, or contradicts an entry an earlier source produced, and the entry is edited rather than duplicated. The more specific source wins a field, but only a field the aspect that owns the row allows to change: a statement wins the time it prints, a receipt wins the items and the printed venue, and a confirmation wins the time. A contradicted amount, payee, or posting that the owning aspect does not permit is reported instead of written.
+A later source corrects, completes, or contradicts an entry an earlier source produced, and the entry is edited rather than duplicated. The more specific source wins a field, on the confirmation the owning aspect requires: a statement wins the time, the date, and the amount it prints, a receipt wins the items and the printed venue, and a confirmation wins the time.
 
-Two equally specific sources that disagree stop the row, and so does a difference that moves a month boundary. Each applied correction is an `update` in the report with the value before and after, unless the aspect that owns the field says the change is too fine for the table, and the superseded value is kept in the workspace so the owner can see what changed and why. A correction that lands in a month already closed goes through the boundary repair `../migrate/SKILL.md` owns, because editing the entry there breaks the closing block and the opening that follows it.
+Two equally specific sources that disagree stop the row, and so does a difference that moves a month boundary. Each applied correction is an `update` in the report with the value before and after, and the superseded value is kept in the workspace so the owner can see what changed and why. A correction that lands in a month already closed goes through the boundary repair `../migrate/SKILL.md` owns, because editing the entry there breaks the closing block and the opening that follows it.
 
 ## Matching procedure
 

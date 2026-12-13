@@ -50,6 +50,9 @@ WORKSPACE_DIR = AGENTS_DIR / "workspace"
 """The prompt sources, which the OpenCode command mirror must copy byte for byte."""
 PROMPTS_DIR = AGENTS_DIR / "prompts"
 
+"""The aspect skill directories, each a folder carrying its own `SKILL.md`."""
+SKILLS_DIR = AGENTS_DIR / "skills"
+
 """The OpenCode command mirror, a tracked symlink to the prompt sources."""
 MIRROR_DIR = REPO_ROOT / ".opencode" / "commands"
 
@@ -908,3 +911,17 @@ def test_secrets_symlinks_exist() -> None:
         elif Path(os.readlink(link)) != target:
             violations.append(_relative(link) + f": target is {os.readlink(link)}")
     _check("secrets command symlinks", violations)
+
+
+def test_statement_states_the_two_minute_window_and_no_silent_update() -> None:
+    """Assert the statement aspect carries the window the owner ruled on.
+
+    A clock difference of two minutes or less is written and reported, and a
+    larger one, a moved date, and a contradicted amount are confirmed first.
+    The aspect must say so, must not claim a silent update, and must not keep
+    the field list that forbade the date and the amount it now governs.
+    """
+    aspect = (SKILLS_DIR / "ingest-statement" / "SKILL.md").read_text(encoding="UTF-8")
+    assert "two minutes" in aspect
+    assert "silent" not in aspect
+    assert "The only fields a match may change are" not in aspect

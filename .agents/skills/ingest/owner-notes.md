@@ -18,7 +18,7 @@ One table per run, in source order, one row per source row, and a row that stopp
 
 Below the table:
 
-- **A change too fine for the table follows its aspect's rule.** A seconds-only update is applied quietly, per `../ingest-statement/SKILL.md`, so the table does not list it; a change that moves a minute, an hour, or a date shows both datetimes, before and after.
+- **Every applied change appears in the table.** A clock difference of two minutes or less is written without a question and still listed; a larger one, a moved date, or a contradicted amount is listed with both values and waits for the confirmation `../ingest-statement/SKILL.md` requires.
 - **An unmatched row stays in the table** with its reason: no candidate at all, several candidates that the amount, the payee, and the time do not separate, or a row held for a question below. It is never dropped to make the table look finished.
 - **A removal is quoted as `../ingest-remove/SKILL.md` requires**, because the report is what lets the owner put the entry back.
 - **Every question is a bullet under the table**, naming the source row it holds; nothing is deferred without one.
