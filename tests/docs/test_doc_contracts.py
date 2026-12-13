@@ -8,7 +8,9 @@ mirror is the prompt directory itself — hold only because every author was
 careful. Each test below turns one property into a contract, reports every
 violation at once, and names the file and the rule that broke.
 
-Every contract reads a structure and never searches prose. ``package.json``
+Every contract reads a structure and never searches prose. The retirement
+guard is the one exception: it reads the documents for a tree the repository
+deleted, because a structure cannot show that a name is gone. ``package.json``
 goes through `json`, frontmatter and the payee data files through
 `pydantic_yaml`, the budget table through the fenced block that carries it,
 headings and table rows through the lines that state them, prelude payees
@@ -791,7 +793,7 @@ def test_document_paths_resolve() -> None:
     )
 
 
-def test_runtime_path_exemptions_do_not_exempt_tracked_paths(
+def test_runtime_cache_exemption_does_not_exempt_tracked_paths(
     tmp_path: PathLike[str],
     monkeypatch: MonkeyPatch,
 ) -> None:
@@ -820,7 +822,7 @@ def test_workspace_exemption_does_not_exempt_tracked_paths(
 
 
 def test_no_document_names_the_retired_sources_tree() -> None:
-    """Assert no tracked document names the `sources/` tree the owner folded away.
+    """Assert no agent-facing document names the `sources/` tree the owner folded away.
 
     The originals now live inside the gitignored workspace, which no document
     may point into by name, so a document that still says `sources/` sends a
@@ -829,7 +831,7 @@ def test_no_document_names_the_retired_sources_tree() -> None:
     offenders = [
         document.relative_to(REPO_ROOT).as_posix()
         for document in _path_documents()
-        if "sources/" in document.read_text(encoding="UTF-8")
+        if re.search(r"(?<![\w.-])sources/", _read(document))
     ]
     assert not offenders, f"these documents name the retired sources tree: {offenders}"
 
