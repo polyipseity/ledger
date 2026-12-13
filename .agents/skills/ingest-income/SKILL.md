@@ -24,7 +24,7 @@ A statement row, payslip, invoice, or notification that increases an asset with 
 1. Read the printed description, the amount sign, and the account that received the money.
 2. Decide revenue or reversal from the description, and stop when the wording supports both.
 3. Pick the account from `../../instructions/accounts.instructions.md`, taking the most specific leaf the source supports.
-4. Post the money side and the revenue side with the tags `../ingest-tags/SKILL.md` requires, then hand the claim back to `ingest` for matching and the gate.
+4. Post the money side and the revenue side with the tags `../ingest-tags/SKILL.md` requires, then hand the claim back to `ingest` for matching and the gate. The bank of worked blocks is `../ingest/examples.md`.
 
 ## Worked example
 

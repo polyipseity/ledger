@@ -931,3 +931,24 @@ def test_statement_states_the_two_minute_window_and_no_silent_update() -> None:
     assert "moves the counterpart posting" in rules
     assert "without appearing in the report" not in rules
     assert "The only fields a match may change are" not in rules
+
+
+def test_examples_bank_headers_sort_their_comment_keys() -> None:
+    """Assert every transaction header in the bank keeps the formatter's order.
+
+    Examples are never run through the journal formatter, so nothing else
+    catches a header the formatter would rewrite. A header this test accepts is
+    one `ledger/**` would keep as written.
+    """
+    bank = (SKILLS_DIR / "ingest" / "examples.md").read_text(encoding="UTF-8")
+    headers = [
+        line for line in bank.splitlines() if re.match(r"^\d{4}-\d{2}-\d{2} .*;", line)
+    ]
+    assert headers
+    offenders = [
+        line
+        for line in headers
+        if [key.strip() for key in line.split(";", 1)[1].split(",")]
+        != sorted(key.strip() for key in line.split(";", 1)[1].split(","))
+    ]
+    assert not offenders, f"these headers are out of order: {offenders}"

@@ -361,7 +361,7 @@ A. Receive — family red packet (cash)
 B. Receive — friend red packet (bank/FPS)
 
 ```hledger
-2026-02-15 56bddbcb-8229-4f8f-96d6-1d7d9ee09c9f  ; activity: gift, via: FPS, time: 09:12, timezone: UTC+08:00
+2026-02-15 56bddbcb-8229-4f8f-96d6-1d7d9ee09c9f  ; activity: gift, time: 09:12, timezone: UTC+08:00, via: FPS
     assets:banks:eb3a5344-9cdb-471f-a489-ea8981329cd6:HKD savings 150.00 HKD
     equity:friends:56bddbcb-8229-4f8f-96d6-1d7d9ee09c9f            -150.00 HKD
 ```
@@ -408,7 +408,7 @@ I. Receive — stranger / promotional (use `equity:unknown:strangers`)
 ```
 
 ```hledger
-2026-02-18 unknown  ; activity: gift, via: WeChat Pay, time: 17:00, timezone: UTC+08:00
+2026-02-18 unknown  ; activity: gift, time: 17:00, timezone: UTC+08:00, via: WeChat Pay
     assets:digital:WeChat:wx-abc123     40.00 HKD
     equity:unknown:strangers           -40.00 HKD  ; item: red packet ×2
 ```
@@ -448,7 +448,7 @@ Notes: - Use `equity:friends` for reimbursements/settlements; treat true gifts a
 When you recycle materials using the GREEN@ mobile app, two transactions are required in `self.alternatives.journal`. First record the physical collection, then the point credit event. Example from a 2026‑02‑14 app log where 0.1 kg plastic bottles (+8 GREEN$), 0.3 kg other plastics (+3 GREEN$), and 0.2 kg metal (+2 GREEN$) were scanned:
 
 ```hledger
-2026-02-14 self  ; activity: collect, duration: -P3M26D, time: 13, timezone: UTC+08:00
+2026-02-14 self  ; activity: collect, duration: -P3M26D, time: 13:00, timezone: UTC+08:00
     assets:recycables
     revenues:recycables:food and drinks     -0.200 _MET
     revenues:recycables:food and drinks     -0.100 _PLA
@@ -468,5 +468,45 @@ When you recycle materials using the GREEN@ mobile app, two transactions are req
 ```
 
 Note how the first transaction moves commodities out of the temporary `assets:recycables` account, and the second records the points earned along with detailed conversion metadata.
+
+## 10. Income: salary and card refund
+
+A payslip prints net pay, and the net is the revenue with the tax already gone:
+
+```hledger
+2026-06-30 <uuid>  ; activity: paycheck, time: 12:00:00, timezone: UTC+08:00
+    assets:banks:<bank-uuid>:HKD current    20 000.00 HKD
+    revenues:incomes:work                 -20 000.00 HKD
+```
+
+A card prints `REFUND` for a meal bought earlier, so the reversal posts against the same expense account and credits the card:
+
+```hledger
+2026-07-02 Generic Cafe  ; activity: eating, time: 13:00:00, timezone: UTC+08:00
+    expenses:food and drinks:dining          -50.00 HKD
+    liabilities:credit cards:<uuid>           50.00 HKD
+```
+
+Notes: a refund paid to a counterparty through a platform is the platform aspect's; a net-only figure posts what arrived and the difference is never invented. A payslip that prints a withholding as well posts only the net until an account carries the withholding.
+
+## 11. Own-account transfer
+
+A current-account statement prints `TRANSFER TO SAVINGS -1 000.00 HKD` and the savings statement prints `+1 000.00 HKD` the same day. One movement, two sides, no expense:
+
+```hledger
+2026-07-03 self  ; activity: transfer, time: 09:15:00, timezone: UTC+08:00
+    assets:banks:<bank-uuid>:HKD savings       1 000.00 HKD
+    assets:banks:<bank-uuid>:HKD current      -1 000.00 HKD
+```
+
+A card bill paid from the bank clears the liability and carries `activity: repayment`:
+
+```hledger
+2026-07-05 self  ; activity: repayment, time: 10:00:00, timezone: UTC+08:00
+    liabilities:credit cards:<uuid>          2 000.00 HKD
+    assets:banks:<bank-uuid>:HKD current    -2 000.00 HKD
+```
+
+Notes: a bank charge, wire fee, or withdrawal fee joins the same entry on `expenses:fees:banking` rather than being folded into the moved amount.
 
 For additional edge cases and tests, update `./examples.md` and notify maintainers; keep all examples non-confidential and use placeholder UUIDs and randomized IDs. A new worked example is added to the file as it stands, with no separate note beside it.
