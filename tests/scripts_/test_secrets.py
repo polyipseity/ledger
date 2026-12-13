@@ -383,12 +383,13 @@ def test_a_mapping_that_cannot_be_decrypted_exits_three(
 
     def failing(args: list[str], input: str | None = None) -> str:
         """Raise what sops reports when it cannot decrypt the mapping."""
-        raise CalledProcessError(1, args, stderr="boom")
+        raise CalledProcessError(1, ["injected-marker"])
 
     monkeypatch.setattr(secrets, "_run_sops", failing)
     assert secrets.daemon_main(file=FIXTURE, path=Path(tmp_path) / "s.sock") == 3
     captured = capsys.readouterr()
     assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    assert "injected-marker" in captured.err, "the monkeypatch must reach the runner"
     assert captured.err.startswith("error: "), "the failure must print one error line"
     assert captured.err.count("\n") == 1, "a traceback would print more"
 

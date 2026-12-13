@@ -86,7 +86,7 @@ class RecordingRunner:
 
 
 class FailingRunner:
-    """Wrap a runner and refuse a call the way sops does while switched on."""
+    """Wrap a runner and refuse its decrypt the way sops does while switched on."""
 
     inner: Callable[..., str]
     failing: bool
@@ -97,8 +97,8 @@ class FailingRunner:
         self.failing = False
 
     def __call__(self, args: list[str], input: str | None = None) -> str:
-        """Raise a sops refusal while ``failing`` is set, and pass through otherwise."""
-        if self.failing:
+        """Fail a decrypt while ``failing`` is set, and pass every call through."""
+        if self.failing and args[1] == "--decrypt":
             raise CalledProcessError(1, args, stderr="boom")
         return self.inner(args, input)
 
@@ -381,6 +381,32 @@ def test_a_failed_refresh_answers_once_and_keeps_the_cached_values(
         recovered = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
         assert recovered.ok is True, "the daemon must still answer after a failure"
         assert recovered.data == NEW_VALUE, "the retry must decrypt the changed file"
+
+
+def test_a_write_that_lands_then_fails_to_refresh_names_both_halves(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write whose cache reload failed says the value landed before naming the failure."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    inner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    runner = FailingRunner(inner)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        runner.failing = True
+        writes = (
+            secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE),
+            secretsd.Request(op="unset", key=SECOND_KEY),
+        )
+        for write in writes:
+            refusal = daemon.request(write)
+            assert refusal.ok is False, "a failed reload must not report success"
+            assert refusal.error == "write applied, refresh failed", (
+                "the refusal must say the value landed before the cache failed"
+            )
+        assert inner.document == {FIRST_KEY: NEW_VALUE}, "both writes must have landed"
 
 
 def test_set_writes_with_stdin_then_refreshes(

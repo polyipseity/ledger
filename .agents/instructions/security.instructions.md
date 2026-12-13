@@ -16,7 +16,7 @@ The mapping holds account numbers and card numbers; personal names; home and wor
 
 ## The custody boundary
 
-One SOPS key group holds an age leg and a PGP leg, and either key decrypts. The GPG leg is the real boundary because its unlock is interactive: a process that cannot prompt cannot reach a value through it. The age leg comes from an SSH key, and the owner keeps that key passphrase-protected, because an unencrypted key would let any local process reach a value without a prompt. Value commands therefore stop at the owner's daemon, and the agent waits instead of reaching for its own keys. A missing socket exits 3 and a locked or expired daemon exits 4.
+One SOPS key group holds an age leg and a PGP leg, and either key decrypts. The GPG leg is the real boundary because its unlock is interactive: a process that cannot prompt cannot reach a value through it. The age leg comes from an SSH key, and the owner keeps that key passphrase-protected, because an unencrypted key would let any local process reach a value without a prompt. Value commands therefore stop at the owner's daemon, and the agent waits instead of reaching for its own keys. A failure there exits 3 or 4, and [`secrets/README.md`](../../secrets/README.md) lists the causes.
 
 ## What the journals carry
 
@@ -54,5 +54,5 @@ A journal handed outside the repository keeps its UUIDs and loses nothing: the r
 ## Recovery and diagnosis
 
 - **A lost key or passphrase** makes the mapping unreadable. The journals stay valid and their UUIDs simply stop resolving. Recovery is the owner's: restore the key from backup, or rebuild the pairs and encrypt a new mapping.
-- **A value command exits 4** with a line that says the mapping is locked, and exits 3 when no daemon is listening. The owner's daemon is missing, locked, or expired; no agent-side fix exists, so report it and wait.
+- **A value command exits 4** with the pause line, and exits 3 when no daemon is listening. The owner's daemon is missing, locked, or expired; no agent-side fix exists, so report it and wait.
 - **A pair that resolves to nothing** is a question for the owner, never a value to invent or approximate.

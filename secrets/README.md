@@ -8,7 +8,7 @@ The owner starts `uv run --locked -m scripts.secrets daemon` with the decryption
 
 `bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status` need the daemon. `set` reads the value from one stdin line, never from argv.
 
-A missing socket exits 3, and so does a socket path that holds something other than a socket. An expired or locked daemon exits 4. Both print `Values are unavailable. Pause and wait for the owner to start or restart scripts.secrets daemon.` Agents do not retry with their own keys. `list`, `grep`, and `daemon` exit 3 on a mapping they cannot read or parse.
+A missing socket exits 3, and so does a socket path that holds something other than a socket. An expired or locked daemon exits 4. Both print `Values are unavailable. Pause and wait for the owner to start or restart scripts.secrets daemon.` Agents do not retry with their own keys. `list`, `grep`, and `daemon` exit 3 on a mapping they cannot read or parse. A write reports `write applied, refresh failed` when the value landed and the cache could not be reloaded.
 
 ## Owner steps
 

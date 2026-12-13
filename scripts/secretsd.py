@@ -144,18 +144,24 @@ def _decrypt(runner: Callable[..., str], file: str) -> dict[str, str]:
 
 
 def _refresh_or_refusal(
-    state: _State, runner: Callable[..., str], file: str
+    state: _State,
+    runner: Callable[..., str],
+    file: str,
+    *,
+    error: str = "refresh failed",
 ) -> Response | None:
     """Refresh the cached values, or return the refusal a failed decrypt earns.
 
     Nothing in ``state`` changes until the decrypt and the stat both succeed, so a
     refusal leaves the previous values in place and the next request retries.
+    ``error`` is the text the caller's reader needs, which names the write a ``set``
+    or an ``unset`` already applied.
     """
     try:
         fresh = _decrypt(runner, file)
         mtime_ns = os.stat(file).st_mtime_ns
     except CalledProcessError:
-        return Response(ok=False, error="refresh failed")
+        return Response(ok=False, error=error)
     state.values.clear()
     state.values.update(fresh)
     state.mtime_ns = mtime_ns
@@ -202,13 +208,17 @@ def _dispatch(
             ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
             input=request.value,
         )
-        refusal = _refresh_or_refusal(state, runner, file)
+        refusal = _refresh_or_refusal(
+            state, runner, file, error="write applied, refresh failed"
+        )
         return Response(ok=True) if refusal is None else refusal
 
     if request.key is None:
         return Response(ok=False, error="missing key")
     runner(["sops", "unset", file, f'["{request.key}"]'])
-    refusal = _refresh_or_refusal(state, runner, file)
+    refusal = _refresh_or_refusal(
+        state, runner, file, error="write applied, refresh failed"
+    )
     return Response(ok=True) if refusal is None else refusal
 
 

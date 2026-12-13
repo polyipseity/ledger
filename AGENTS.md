@@ -106,4 +106,4 @@ Each row is `.agents/instructions/<name>.instructions.md`.
 - A commit that changes transactions is a single line, `ledger(<journals>): add N / edit M transaction(s)`, with no body.
 - Run `bun run format`, then `bun run check` before committing; run `bun run test` before pushing, and the pre-push hook runs it too.
 - Commit only when the owner asks; otherwise stop after validating.
-- Every commit is signed. A signing failure is reported, never bypassed: the run stops and says the key is unavailable. Unsigned commits older than ten commits are accepted as history and are not rewritten.
+- Every commit is signed. A signing failure is reported, never bypassed: the run stops and says the key is unavailable. The ten most recent commits on the branch are accepted as history and are not rewritten.
