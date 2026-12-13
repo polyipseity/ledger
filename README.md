@@ -2,6 +2,8 @@
 
 A personal double-entry ledger in [hledger](https://hledger.org) plain text: journals under `ledger/`, shared account and payee definitions under `preludes/`, and Python tooling under `scripts/` driven by a small Bun task surface.
 
+This repository is licensed under the terms in `LICENSE.txt`.
+
 ## Prerequisites
 
 - **git**
@@ -24,11 +26,11 @@ The shell and batch files beside each Python module (`scripts/check.sh`, `script
 - For one concern at a time, use its pair: `bun run check:journal` and `bun run format:journal` for journals, `bun run check:md` and `bun run format:md` for Markdown, `bun run check:py` and `bun run format:py` for Python.
 - `bun run test` runs the pytest suite.
 
-Run `format` before `check`, since the second only reports what the first has already fixed. The hooks do overlapping work — a pre-commit pass formats and type-checks, a pre-push pass runs the suite — so a clean `bun run format` and `bun run check` keep a commit quiet, and `bun run test` keeps a push quiet.
+The hooks do overlapping work — a pre-commit pass formats and type-checks, a pre-push pass runs the suite — so a clean `bun run format` and `bun run check` keep a commit quiet, and `bun run test` keeps a push quiet.
 
-CI (`.github/workflows/ci.yml`) installs the same way, then runs `bun run test` and a build step that chains the full check, since there is nothing to compile.
+CI (`.github/workflows/ci.yml`) runs `bun install --frozen-lockfile --ignore-scripts` and `uv sync --locked`, so the `prepare` script that installs the hooks does not run there, and it installs the hledger binary in its own step before `bun run test` and the chained `check`.
 
-One pytest case is skipped on purpose: `test_repository_boundary_chain_is_complete`. `uv run --locked -m scripts.clopen verify --now 2026-11` reports 17 monthly boundary defects, so the test would fail on the current ledger. Keep the skip until migration is finished and the verifier reports no defects. The owner must remove the skip then; the skip is not a CI gate. Remove this paragraph with the skip.
+One pytest case is skipped on purpose: `test_repository_boundary_chain_is_complete`. `uv run --locked -m scripts.clopen verify` reports every boundary defect it finds, and the count moves as months are added. Keep the skip until migration is finished and the verifier reports no defects. The owner must remove the skip then; the skip is not a CI gate. Remove this paragraph with the skip.
 
 [`AGENTS.md`](AGENTS.md) holds the full command table, one row per task, with guidance on when to reach for each.
 
@@ -46,7 +48,7 @@ Journals name payees and accounts by UUID placeholder. Each placeholder resolves
 
 In VS Code with Copilot Chat, enable `chat.useAgentsMdFile` and leave `chat.useNestedAgentsMdFiles` disabled, so the single root `AGENTS.md` is the file that loads as context.
 
-Markdown is linted by `markdownlint-cli2` and formatted by Prettier, configured by `.markdownlint-cli2.mjs`, `.markdownlint.jsonc`, `.prettierrc.mjs`, and `.editorconfig`. `bun run check:md` lints them, and `bun run format:md` applies the linter's fixes.
+Prettier formats the code and data files under `.prettierrc.mjs`, and `markdownlint-cli2` handles Markdown, configured by `.markdownlint-cli2.mjs`, `.markdownlint.jsonc`, and `.editorconfig`. `bun run check:md` lints Markdown and `bun run format:md` applies the linter's fixes, while `bun run check:prettier` and `bun run format:prettier` check and rewrite the files Prettier covers.
 
 ## Troubleshooting
 
@@ -60,7 +62,7 @@ Markdown is linted by `markdownlint-cli2` and formatted by Prettier, configured 
 
 **`gpg` is locked.** The owner must unlock the keyring. Agents never import keys, unlock agents, or bypass the secrets daemon.
 
-**A secrets command exits 1, 3, or 4.** Exit 3 means the daemon socket is missing or unusable, or the mapping cannot be read or parsed; exit 4 means the daemon is locked or expired; exit 1 means the command failed and printed an `error:` line. `bun run secrets status` reports the daemon state; only the owner can start it again with the decryption identity.
+**A secrets command exits 1, 2, 3, or 4.** Exit 1 means the command failed and printed an `error:` line; exit 2 means the command itself was wrong, such as a pattern that is not a regular expression; exit 3 means the daemon socket is missing or unusable, or the mapping cannot be read or parsed; exit 4 means the daemon is locked or expired. `bun run secrets status` reports the daemon state; only the owner can start it again with the decryption identity.
 
 **A task cannot find `bun`, `uv`, or `sops`.** Every task reads `PATH`. `command -v bun uv sops` names the ones your shell resolves.
 
