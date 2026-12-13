@@ -32,11 +32,12 @@ never compared across the gap.
 touches the run cache, and never repairs what it reports. Every argument and
 every environment failure is an error, not a defect: the exit code is ``0`` for
 a clean chain, ``1`` for defects or for any error, and ``2`` for a command line
-the parser rejects. ``verify`` names the journals it read and the month it
-judged. The current month comes from the committer date of the last commit
-(``git log -1 --format=%cI``) rather than the author date, because a rebase,
-amend, or cherry-pick advances the committer date, so it tracks when the record
-actually landed, whereas an author date can survive a rebase for months.
+the parser rejects. ``verify`` lists a count of the journals it read and the
+current month it judged them against. The current month comes from the
+committer date of the last commit (``git log -1 --format=%cI``) rather than the
+author date, because a rebase, amend, or cherry-pick advances the committer
+date, so it tracks when the record actually landed, whereas an author date can
+survive a rebase for months.
 
 Usage example:
 

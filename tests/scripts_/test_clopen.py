@@ -540,7 +540,7 @@ async def test_parser_invokes_main(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.anyio
 async def test_close_rejects_a_day_in_the_period() -> None:
-    """A day is a typo for a month, and closing one would close the wrong month."""
+    """A day is a typo for a month, and the guard rejects it before any journal is looked up."""
 
     with pytest.raises(ValueError, match="period '2026-06-15' is not a YYYY-MM month"):
         await clopen.main(clopen.Arguments(command="close", period="2026-06-15"))
