@@ -262,6 +262,8 @@ def serve(
             stream = self.request.makefile("rb")
             try:
                 line = stream.readline()
+            except TimeoutError:
+                return
             finally:
                 stream.close()
             if not line:

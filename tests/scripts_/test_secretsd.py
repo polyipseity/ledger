@@ -569,7 +569,13 @@ def test_a_connect_and_close_leaves_no_traceback(
     assert captured.err == "", "a connect-and-close probe must not print a traceback"
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [b"not json\n", b"\xff\xfe\n"],
+    ids=["malformed-json", "invalid-utf8"],
+)
 def test_a_malformed_request_line_gets_an_error_response(
+    payload: bytes,
     tmp_path: PathLike[str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -585,7 +591,7 @@ def test_a_malformed_request_line_gets_an_error_response(
         with socket(AF_UNIX, SOCK_STREAM) as junk:
             junk.connect(fspath(daemon.path))
             junk.settimeout(5.0)
-            junk.sendall(b"not json\n")
+            junk.sendall(payload)
             raw = b""
             while not raw.endswith(b"\n"):
                 chunk = junk.recv(4096)
@@ -601,7 +607,9 @@ def test_a_malformed_request_line_gets_an_error_response(
 
 
 def test_a_silent_client_cannot_stall_the_daemon(
-    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A connection that sends no request line is closed on its deadline."""
     file = Path(tmp_path) / "mappings.yml"
@@ -620,3 +628,5 @@ def test_a_silent_client_cannot_stall_the_daemon(
             )
         status = daemon.request(secretsd.Request(op="status"))
         assert status.ok is True, "the daemon must serve once the silent client is gone"
+    captured = capsys.readouterr()
+    assert captured.err == "", "a silent client must not print a traceback"
