@@ -9,7 +9,7 @@ This aspect decides what a statement, alert, or history row does to a journal th
 
 ## When to use
 
-A bank or credit-card statement, a bank alert, or an app history handed over to be reconciled against entries the journal already holds — the month's rows against the month's journal. A row with no entry behind it and no second source to book it from is a gap for `../ingest/SKILL.md` to fill, not something this aspect writes.
+A bank, credit-card, or wallet statement, a bank alert, or an app history handed over to be reconciled against entries the journal already holds — the month's rows against the month's journal. A row with no entry behind it and no second source to book it from is a gap for `../ingest/SKILL.md` to fill, not something this aspect writes.
 
 ## Rules
 
