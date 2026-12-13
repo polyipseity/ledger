@@ -3,6 +3,7 @@
 from collections.abc import Awaitable
 from subprocess import CalledProcessError
 
+from anyio import get_cancelled_exc_class
 from asyncer import create_task_group
 
 """Public symbols exported by this module."""
@@ -53,8 +54,9 @@ async def gather_and_raise(*awaitables: Awaitable[object]) -> None:
     Raises
     ------
     BaseExceptionGroup
-        If any of the awaitables raised; the group's members will be the
-        individual exceptions raised by those awaitables.
+        If any of the awaitables raised, or if setting up the task group
+        failed; the group's members are the individual exceptions, whoever
+        raised them.
     """
     errs: list[BaseException] = []
 
@@ -68,8 +70,12 @@ async def gather_and_raise(*awaitables: Awaitable[object]) -> None:
                 tg.soonify(_await)(awaitable)
     except BaseExceptionGroup as eg:
         errs.extend(eg.exceptions)
-    # Task failures arrive grouped; the rest are setup errors and interrupts.
-    except (GeneratorExit, KeyboardInterrupt, SystemExit, TypeError, ValueError) as e:
+    # Cancellation ends the caller's scope, so it must never become a group.
+    except get_cancelled_exc_class():
+        raise
+    # Task failures arrive grouped; every other type is a setup error, and
+    # reporting it is the point, so the blind catch is deliberate.
+    except BaseException as e:  # noqa: BLE001
         errs.append(e)
 
     if errs:

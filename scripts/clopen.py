@@ -80,7 +80,7 @@ from os import PathLike, fspath
 from pathlib import Path as StdPath
 from typing import final
 
-from anyio import Path
+from anyio import Path, get_cancelled_exc_class
 from asyncer import runnify
 from pydantic import BaseModel, ConfigDict, RootModel, ValidationError
 
@@ -739,8 +739,13 @@ async def verify_family(
             if journal.closing is not None:
                 try:
                     closed_accounts = await _closed_accounts(path)
-                except Unreadable as exc:
-                    defects.append(_unreadable(path, exc.detail))
+                # Cancellation ends the caller's scope, so it must never become
+                # a defect. Every other type is reported like ``Unreadable``, so
+                # the blind catch is deliberate.
+                except get_cancelled_exc_class():
+                    raise
+                except BaseException as exc:  # noqa: BLE001
+                    defects.append(_unreadable(path, str(exc)))
                     linked = False
                 else:
                     defects.extend(_assertion_defects(journal, journal.closing))

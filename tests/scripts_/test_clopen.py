@@ -1575,3 +1575,23 @@ async def test_main0_reports_argument_errors(
     assert capsys.readouterr().err == (
         "error: period '2026-1' is not a YYYY-MM month\n"
     )
+
+
+@pytest.mark.anyio
+async def test_an_unexpected_error_from_a_journal_run_is_reported(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A journal run that raises an unlisted type still exits through the error path."""
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    april = _write_journal(folder, "2026-04", _clean_month("2026-04", "0.00"))
+
+    async def _boom(*_args: object, **_kwargs: object) -> None:
+        """Raise a type the verifier does not list as an expected failure."""
+        raise RuntimeError("hledger wrapper of the future")
+
+    monkeypatch.setattr(clopen, "_closed_accounts", _boom)
+
+    defects = await clopen.verify_family([april], "2026-06")
+
+    assert [defect.kind for defect in defects] == ["unreadable"]
