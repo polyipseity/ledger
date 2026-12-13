@@ -16,7 +16,7 @@ applyTo: "**/*.alternatives.journal"
 
 ## Which accounts belong there
 
-- The preludes decide. A holding whose accounts `preludes/self.alternatives.journal` declares goes in that stream, and one whose accounts only `preludes/self.journal` declares goes in the main one; `../reference/account-hierarchy.md` describes the accounts.
+- The preludes decide. A holding whose accounts `preludes/self.alternatives.journal` declares goes in that stream, and one whose accounts only `preludes/self.journal` declares goes in the main one; `accounts.instructions.md` describes the accounts.
 - The alternatives prelude carries its own commodity declarations (`GREEN$`, the recyclable units such as `_PAP` and `_MET`, and its own point commodities), so a holding denominated in one of them cannot be booked in the main stream.
 - A holding's accounts also select its keys: `collect`, `compute`, and `recycle` are declared by the alternatives prelude alone, and `../skills/ingest-tags/SKILL.md` owns which keys an entry takes.
 - A movement between the streams crosses on `equity:external:self.alternatives`, negative in the stream it leaves and positive in the stream it enters, so neither stream's total silently absorbs the other's holding.

@@ -63,8 +63,9 @@ Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, an
 
 ## Instructions
 
-Each row is `.agents/instructions/<name>.instructions.md`. `.agents/reference/` holds the account taxonomy as reference material rather than rules.
+Each row is `.agents/instructions/<name>.instructions.md`.
 
+- `accounts` — the account taxonomy: what each declared account means, and where a new account belongs.
 - `alternatives-journal` — when a holding belongs in the illiquid stream instead of the main one.
 - `architecture` — journal hierarchy, includes, and file organization.
 - `dependencies` — the four tools an agent needs, and what to do when one is missing.

@@ -1,6 +1,12 @@
-# Account hierarchy
+---
+name: Account taxonomy
+description: "Use when choosing, reviewing, or adding a ledger account — what each account the preludes declare means, and where a new account belongs in the hierarchy."
+applyTo: "ledger/**/*.journal"
+---
 
-Reference material, not rules: every account the preludes declare, and what it means. The `account` directives in [`preludes/self.journal`](../../preludes/self.journal) and [`preludes/self.alternatives.journal`](../../preludes/self.alternatives.journal) are the canonical list, [`architecture.instructions.md`](../instructions/architecture.instructions.md) holds the journal layout, and a transaction's own account choice is its aspect skill's.
+# Account taxonomy
+
+Every account the preludes declare, and what it means. The `account` directives in [`preludes/self.journal`](../../preludes/self.journal) and [`preludes/self.alternatives.journal`](../../preludes/self.alternatives.journal) are the canonical list, [`architecture.instructions.md`](architecture.instructions.md) holds the journal layout, and a transaction's own account choice is its aspect skill's.
 
 Nothing here adds or removes an account. A new account is extrapolated from this taxonomy: place it under the most specific existing parent, keep its UUID subaccount under the parent that names the kind of holding (`liabilities:loans:colleagues:<uuid>`), and follow the naming of its siblings.
 

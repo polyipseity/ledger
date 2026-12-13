@@ -1,7 +1,7 @@
 """Documentation-contract tests for this repository's agent customization tree.
 
-The restructure produced sixteen skills, nine instruction files, three agent
-definitions, one reference file, and two mirrored prompts. The properties that
+The restructure produced eighteen skills, eleven instruction files, three agent
+definitions, and two mirrored prompts. The properties that
 keep that tree coherent — every documented command exists, each skill stays
 inside its budget, every asset is routed from its ``SKILL.md``, the prompt
 mirror is the prompt directory itself — hold only because every author was
@@ -671,7 +671,7 @@ def test_prompt_mirror_is_the_prompt_directory() -> None:
 
 
 def test_no_agent_frontmatter_in_skill_dirs() -> None:
-    """Assert no skill asset or reference file reads as an agent definition.
+    """Assert no skill asset reads as an agent definition.
 
     An agent definition lives in `.agents/agents/` alone, must state its `name`
     and `description`, and must take `model: inherit`: the project allows no other
@@ -683,7 +683,6 @@ def test_no_agent_frontmatter_in_skill_dirs() -> None:
         for path in sorted(skill.rglob("*"))
         if path.is_file() and path.name != "SKILL.md"
     ]
-    assets.extend(p for p in (AGENTS_DIR / "reference").rglob("*") if p.is_file())
     violations = [
         _report(document, f"carries `{key}`, so it reads as an agent definition")
         for document in assets

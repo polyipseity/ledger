@@ -6,7 +6,7 @@ applyTo: "**/*.journal"
 
 # Editing guidelines
 
-An edit obeys the syntax canon in `transaction-format.instructions.md`, takes an account's meaning from `../reference/account-hierarchy.md`, and leaves one class of transaction's shape to its aspect skill (`../skills/ingest/SKILL.md` routes). This file holds what every journal edit obeys, whatever it touches.
+An edit obeys the syntax canon in `transaction-format.instructions.md`, takes an account's meaning from `accounts.instructions.md`, and leaves one class of transaction's shape to its aspect skill (`../skills/ingest/SKILL.md` routes). This file holds what every journal edit obeys, whatever it touches.
 
 ## Ordering
 
@@ -28,7 +28,7 @@ An edit obeys the syntax canon in `transaction-format.instructions.md`, takes an
 
 ## An entry's accounts and tags
 
-- The account is the most specific one a prelude declares. A consumable stays an expense; a long-lived item becomes an `assets:objects` entry with depreciation metadata (`../reference/account-hierarchy.md`).
+- The account is the most specific one a prelude declares. A consumable stays an expense; a long-lived item becomes an `assets:objects` entry with depreciation metadata (`accounts.instructions.md`).
 - Every account, payee, and comment key is declared before it is used, and a name that is missing stops the edit until the owner adds it. `../skills/add-payee/SKILL.md` declares a payee and `../skills/ingest-tags/SKILL.md` settles a key.
 
 ## Anti-patterns
