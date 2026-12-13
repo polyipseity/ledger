@@ -5,7 +5,7 @@ description: Ingest financial source material (receipt, invoice, email, statemen
 
 # ingest
 
-This skill takes one piece of outside material and settles what it becomes in the journal: which entries its claims match, which of four actions each claim takes, and what the run reports. It owns intake, matching, the action decision, the batching rule, and the validation gate. The accounting shape and the decision rules for one class of transaction belong to the fourteen aspect skills beside it, reached through the routing table rather than restated here. Journal syntax is `../../instructions/transaction-format.instructions.md`'s, editing rules are `../../instructions/editing-guidelines.instructions.md`'s, and the command surface is `../../../AGENTS.md`'s.
+This skill takes one piece of outside material and settles what it becomes in the journal: which entries its claims match, which of four actions each claim takes, and what the run reports. It owns intake, matching, the action decision, the batching rule, the unrouted-source and later-document rules, the workspace, and the validation gate. The accounting shape and the decision rules for one class of transaction belong to the fourteen aspect skills beside it, reached through the routing table rather than restated here. Journal syntax is `../../instructions/transaction-format.instructions.md`'s, editing rules are `../../instructions/editing-guidelines.instructions.md`'s, and the command surface is `../../../AGENTS.md`'s.
 
 ## Inputs and claims
 
@@ -39,7 +39,7 @@ The run is idempotent by construction: a second pass over the same source report
 
 A later source corrects, completes, or contradicts an entry an earlier source produced, and the entry is edited rather than duplicated. The more specific source wins a field: a statement wins the posted amount and the settlement date, a receipt wins the items and the printed venue, and a confirmation wins the time.
 
-Two equally specific sources that disagree stop the row, and so does a difference that moves a month boundary. Each applied correction is an `update` in the report with the value before and after, and the superseded value is kept in the workspace so the owner can see what changed and why.
+Two equally specific sources that disagree stop the row, and so does a difference that moves a month boundary. Each applied correction is an `update` in the report with the value before and after, unless the aspect that owns the field says the change is too fine for the table, and the superseded value is kept in the workspace so the owner can see what changed and why.
 
 ## Matching procedure
 
@@ -58,7 +58,7 @@ Two equally specific sources that disagree stop the row, and so does a differenc
 | a loan, an IOU, a shared bill, or a settlement | `../ingest-lending/SKILL.md` |
 | a second commodity, an exchange, or a points redemption | `../ingest-currency/SKILL.md` |
 | a platform sale, fee, refund, or payout | `../ingest-platform/SKILL.md` |
-| a salary, a wage, a refund, a chargeback, or interest | `../ingest-income/SKILL.md` |
+| a salary, a wage, a refund paid to the owner, a chargeback, or interest | `../ingest-income/SKILL.md` |
 | a CSV, an email, an export, or a run that repeats monthly | `../ingest-import/SKILL.md` |
 | a bank or wallet statement row | `../ingest-statement/SKILL.md` |
 | Octopus card history | `../ingest-octopus/SKILL.md` |
@@ -72,7 +72,7 @@ Read this file, then exactly the aspects the route names — a photographed rece
 
 ## A source no aspect covers
 
-A document whose class no row names is not written from improvisation. Take the accounting shape from the closest aspect, then stop and ask the owner to name the class, because a rule invented once is a rule every later run repeats. The row is `stopped` in the report, and the question joins the workspace's open list with the source it came from.
+A document whose class no row names is not written from improvisation. Take the accounting shape from the closest aspect, then stop and ask the owner to name the class, because a rule invented once is a rule every later run repeats. The row is `stopped` in the report, and the question joins the workspace's open questions with the source it came from.
 
 The shape decides, not the file type. A PDF invoice and a photographed invoice are one class, and a statement page and a statement export are one class.
 
@@ -82,7 +82,7 @@ One to three claims are written here directly, one at a time, each settled befor
 
 ## Workspace
 
-`.agents/workspace/` holds what a run learns and cannot keep in a journal: each source's transcription, the open questions, and the run's status. [`../../instructions/workspace.instructions.md`](../../instructions/workspace.instructions.md) governs it, and a fact that has to survive a machine change never goes there.
+The gitignored workspace holds what a run learns and cannot keep in a journal: each source's transcription, the open questions, and the run's status. [`../../instructions/workspace.instructions.md`](../../instructions/workspace.instructions.md) governs it, and a fact that has to survive a machine change never goes there.
 
 ## Validation gate
 
