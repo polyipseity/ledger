@@ -9,12 +9,12 @@ This aspect decides what a statement, alert, or history row does to a journal th
 
 ## When to use
 
-A bank, card, or wallet statement, a bank alert, or an app history handed over to be reconciled against entries the journal already holds — the month's rows against the month's journal. A row with no entry behind it and no second source to book it from is a gap for `../ingest/SKILL.md` to fill, not something this aspect writes.
+A bank or credit-card statement, a bank alert, or an app history handed over to be reconciled against entries the journal already holds — the month's rows against the month's journal. A row with no entry behind it and no second source to book it from is a gap for `../ingest/SKILL.md` to fill, not something this aspect writes.
 
 ## Rules
 
 1. **A row matches or reports; it never writes an entry.** The only fields a match may change are that entry's `time:` and `duration:`; a row that would need an amount, a payee, a posting, or a new transaction leaves the journal alone and goes into the report.
-2. **Not every printed line is a row to match.** A running-balance column, a summary line, and an opening or closing balance row state no transaction, so nothing is matched or reported for them; a page carrying no per-transaction row at all is `../ingest-attachments/SKILL.md`'s.
+2. **Not every printed line is a row to match.** A running-balance column, a summary line, and an opening or closing balance row state no transaction, so nothing is matched or reported for them; a page carrying no per-transaction row at all is `../ingest-attachments/SKILL.md`'s, and a CSV or app export with none is `../ingest-import/SKILL.md`'s.
 3. **Match in this order and stop at the first hit.** The candidates come from the whole month's journal rather than a snippet of it, and the first hit wins: exact date, exact signed amount, and a detail both sides share — the payee the printed name maps to, or a reference the entry carries; then the signed amount with a reference alone; then the signed amount, the same payee, and a date within a day.
 4. **The date-wide fallback is the weakest and never stands alone.** Two reloads of one amount a day apart are ordinary, so the fallback is confirmed by the payee, and a reload never uses it at all (`../ingest-octopus/SKILL.md`).
 5. **Seconds are silent; anything coarser is confirmed.** A row that adds seconds to an entry holding none, `12:34` to `12:34:56`, is applied without appearing in the report. A change that moves a minute, an hour, or the date is reported with both datetimes before it is written.

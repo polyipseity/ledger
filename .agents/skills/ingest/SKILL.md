@@ -60,7 +60,7 @@ Two equally specific sources that disagree stop the row, and so does a differenc
 | a platform sale, fee, refund, or payout | `../ingest-platform/SKILL.md` |
 | a salary, a wage, a refund paid to the owner, a chargeback, or interest | `../ingest-income/SKILL.md` |
 | a CSV, an email, an export, or a run that repeats monthly | `../ingest-import/SKILL.md` |
-| a bank or wallet statement row | `../ingest-statement/SKILL.md` |
+| a bank, credit-card, or wallet statement row | `../ingest-statement/SKILL.md` |
 | Octopus card history | `../ingest-octopus/SKILL.md` |
 | a move between the owner's own accounts, or a card payment | `../ingest-transfer/SKILL.md` |
 | an unknown merchant name, an alias, or a UUID question | `../ingest-payee/SKILL.md` |
