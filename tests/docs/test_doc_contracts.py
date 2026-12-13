@@ -934,7 +934,7 @@ def test_statement_states_the_two_minute_window_and_no_silent_update() -> None:
     assert "The only fields a match may change are" not in rules
 
 
-def test_examples_bank_headers_sort_their_comment_keys() -> None:
+def test_examples_bank_headers_keep_the_formatter_order() -> None:
     """Assert every `;`-commented transaction header in the bank survives formatting.
 
     Examples are never run through the journal formatter, so nothing else
