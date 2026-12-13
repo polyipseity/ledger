@@ -31,12 +31,12 @@ never compared across the gap.
 ``verify`` is read-only by construction: it never writes a journal, never
 touches the run cache, and never repairs what it reports. Every argument and
 every environment failure is an error, not a defect: the exit code is ``0`` for
-a clean chain and ``1`` for defects or for any error, printed as declared for
-the period, the filenames, and the derived current month. The current month
-comes from the committer date of the last commit (``git log -1 --format=%cI``)
-rather than the author date, because a rebase, amend, or cherry-pick advances
-the committer date, so it tracks when the record actually landed, whereas an
-author date can survive a rebase for months.
+a clean chain, ``1`` for defects or for any error, and ``2`` for a command line
+the parser rejects. ``verify`` names the journals it read and the month it
+judged. The current month comes from the committer date of the last commit
+(``git log -1 --format=%cI``) rather than the author date, because a rebase,
+amend, or cherry-pick advances the committer date, so it tracks when the record
+actually landed, whereas an author date can survive a rebase for months.
 
 Usage example:
 
@@ -578,17 +578,17 @@ async def close(args: Arguments) -> int:
     of them failed; the caller exits with that code.
 
     Raises:
-        ValueError: When ``args.period`` is absent. The parser requires the
-            positional, so only a programmatic caller can reach this.
+        ValueError: When ``args.period`` is absent or is not a ``YYYY-MM`` month.
     """
 
-    if args.period is None:
+    period = resolve_period(args.period)
+    if period is None:
         raise ValueError("close needs a month to close")
 
     folder = get_ledger_folder()
 
     journals = await find_monthly_journals(folder, None)
-    start = parse_period_start(args.period)
+    start = parse_period_start(period)
     # ``parse_period_end`` returns the start of the last day which would
     # accidentally exclude the journal when passed through
     # ``filter_journals_between`` (which compares against the month's end).
@@ -1158,8 +1158,8 @@ async def main0():
     """Parse the CLI arguments, run the subcommand, and exit with its code.
 
     An argument or environment error is printed as one ``error:`` line and exits
-    ``1``, the same code a defect report uses, so the exit code only ever says
-    whether the chain verified clean.
+    ``1``, the same code a defect report uses; a command line the parser rejects
+    exits ``2`` before any subcommand runs.
     """
     basicConfig(level=INFO)
     entry = parser().parse_args(sys.argv[1:])

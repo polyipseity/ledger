@@ -321,3 +321,11 @@ def test_filter_journals_skips_invalid_parent_names() -> None:
 
     out = journals.filter_journals_between([Fake()], None, None)
     assert out == []
+
+
+@pytest.mark.parametrize("period", ["2026-06-15", "2026-06-01", "2026-06T00:00"])
+def test_resolve_period_rejects_anything_but_a_month(period: str) -> None:
+    """A day or a timestamp is a typo, not a month to widen to."""
+
+    with pytest.raises(ValueError, match="not a YYYY-MM month"):
+        journals.resolve_period(period)

@@ -310,12 +310,13 @@ def resolve_now_month(explicit: str | None) -> str:
 
 
 def resolve_period(period: str | None) -> str | None:
-    """Return ``period`` normalised to the ``YYYY-MM`` month it names.
+    """Return ``period`` when it is a ``YYYY-MM`` month, or ``None`` when absent.
 
-    The value goes through :func:`parse_period_start`, so it is also rejected
-    when no calendar month carries that number, and it must round-trip to the
+    The value goes through :func:`parse_period_start`, so it is rejected when
+    no calendar month carries that number, and it must be exactly the
     ``YYYY-MM`` prefix it was read from, so a bare ``YYYY`` is rejected rather
-    than widened to January.
+    than widened to January and a day or a timestamp is rejected rather than
+    truncated to the month it falls in.
 
     Args:
         period: The requested month, or ``None`` for every month.
@@ -338,6 +339,8 @@ def resolve_period(period: str | None) -> str | None:
         MONTH_PATTERN.fullmatch(month) is None
         or f"{start.year:04d}-{start.month:02d}" != month
     ):
+        raise ValueError(f"period {period!r} is not a YYYY-MM month")
+    if period != month:
         raise ValueError(f"period {period!r} is not a YYYY-MM month")
     return month
 

@@ -64,7 +64,9 @@ async def test_clopen_happy_path(
     # stub the ledger folder and the hledger call
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -134,7 +136,9 @@ async def test_clopen_existing_closing_errors(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -163,7 +167,9 @@ async def test_clopen_existing_opening_errors(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -190,7 +196,9 @@ async def test_clopen_missing_next_journal_appends_closing(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -240,7 +248,9 @@ async def test_clopen_alt_missing_next_still_processes_main(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -339,7 +349,9 @@ async def test_files_restrict_processed_journals(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -377,7 +389,9 @@ async def test_files_unmatched_name_processes_the_rest(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -419,7 +433,9 @@ async def test_files_empty_sequence_processes_nothing(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -520,6 +536,14 @@ async def test_parser_invokes_main(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(called.get("args"), clopen.Arguments)
     assert called["args"].command == "close"
     assert called["args"].period == "2026-02"
+
+
+@pytest.mark.anyio
+async def test_close_rejects_a_day_in_the_period() -> None:
+    """A day is a typo for a month, and closing one would close the wrong month."""
+
+    with pytest.raises(ValueError, match="period '2026-06-15' is not a YYYY-MM month"):
+        await clopen.main(clopen.Arguments(command="close", period="2026-06-15"))
 
 
 @pytest.mark.anyio
