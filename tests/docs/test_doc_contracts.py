@@ -9,10 +9,10 @@ careful. Each test below turns one property into a contract. Most report
 every violation at once and name the file and the rule that broke; the
 statement-window guard stops at its first failure instead.
 
-Nearly every contract reads a structure and never searches prose. Two read
+Nearly every contract reads a structure and never searches prose. Four read
 prose instead, because a structure cannot show that a name is gone or that a
-rule still says something it no longer says: the retirement guard and the
-statement-window guard. ``package.json`` goes through `json`, frontmatter and
+passage still says what it no longer means: the retirement guard, the gate-name
+guard, the agent-layer inventory guard, and the statement-window guard. ``package.json`` goes through `json`, frontmatter and
 the payee data files through `pydantic_yaml`, the budget table through the
 fenced block that carries it, headings and table rows through the lines that
 state them, prelude payees through the directive each line spells, and the
@@ -76,6 +76,9 @@ RETIRED_COMMANDS = ("clopen", "verify:migration", "clopen_verify")
 
 """The retired names that would be a `package.json` script rather than a module."""
 RETIRED_SCRIPTS = ("clopen", "verify:migration")
+
+"""The names the closing gate carried before it settled on `validation`."""
+_RETIRED_GATE_NAMES = ("verification pass", "Verification and report")
 
 """The frontmatter keys that make a file an agent definition."""
 _AGENT_KEYS = ("model", "tools")
@@ -162,6 +165,11 @@ def _relative(path: Path) -> str:
 def _report(document: Path, detail: str) -> str:
     """Name one violation by the file it is in and the defect it is."""
     return f"{_relative(document)}: {detail}"
+
+
+def _retired_gate_names(text: str) -> list[str]:
+    """Return every retired gate name ``text`` still carries."""
+    return [name for name in _RETIRED_GATE_NAMES if name in text]
 
 
 def _check(rule: str, violations: list[str]) -> None:
@@ -953,3 +961,31 @@ def test_examples_bank_headers_keep_the_formatter_order() -> None:
         if formatted != line:
             offenders.append(f"{line!r} would be formatted as {formatted!r}")
     assert not offenders, f"these headers are not formatter-stable: {offenders}"
+
+
+def test_the_agent_layer_names_every_directory_it_counts() -> None:
+    """Assert the inventory names `prompts/` and claims no smaller count.
+
+    Five directories exist under `.agents/`; the inventory said four and
+    omitted the tracked prompt workflows, so a reader learned a tree that is
+    not on disk. The count and the members must agree.
+    """
+    architecture = _read(AGENTS_DIR / "instructions" / "architecture.instructions.md")
+    assert "Five directories under `.agents/`" in architecture
+    assert "`prompts/`" in architecture
+    assert "Four directories under `.agents/`" not in architecture
+
+
+def test_no_document_calls_the_gate_a_verification_pass() -> None:
+    """Assert the gate keeps one name across the agent layer.
+
+    The `ingest` skill calls its closing section `## Validation gate`, and every
+    aspect defers to "the validation gate"; a role file and a skill heading that
+    still say "verification" send a reader to a heading that is not there.
+    """
+    offenders = [
+        _report(document, f"still says `{name}`")
+        for document in _path_documents()
+        for name in _retired_gate_names(_read(document))
+    ]
+    assert not offenders, f"these documents keep the old gate name: {offenders}"
