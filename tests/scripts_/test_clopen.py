@@ -1472,6 +1472,30 @@ async def test_a_gap_before_the_newest_closed_month_is_still_a_defect(
 
 
 @pytest.mark.anyio
+async def test_each_journal_family_anchors_at_its_own_newest_closed_month(
+    tmp_path: PathLike[str],
+) -> None:
+    """A closed family's anchor never decides the presence rule of another."""
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    main_journal = _write_journal(folder, "2026-04", _clean_month("2026-04", "0.00"))
+    alternatives = _write_named(
+        folder,
+        "2026-04",
+        "self.alternatives.journal",
+        """\
+2026-04-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+
+    defects = await clopen.verify_family([main_journal, alternatives], "2026-12")
+
+    assert _kinds(defects) == [("2026-04", "missing_closing")]
+
+
+@pytest.mark.anyio
 async def test_verify_rejects_malformed_period(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

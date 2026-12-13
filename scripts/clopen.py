@@ -674,7 +674,8 @@ def _anchor_month(months: Sequence[tuple[str, bool]], now_month: str) -> str:
     it must carry both boundary blocks, and the months after it are the
     stream's live tail, which may end on an opening. A stream closed nowhere at
     or before ``now_month`` anchors at ``now_month``, so its whole history keeps
-    the older rule.
+    the older rule. A month whose journal cannot be read contributes no pair,
+    so it never anchors a stream, and it still reports its own defect.
     """
     closed = [
         month for month, has_closing in months if has_closing and month <= now_month
