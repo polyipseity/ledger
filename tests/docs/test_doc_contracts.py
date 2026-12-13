@@ -5,8 +5,9 @@ definitions, and two mirrored prompts. The properties that
 keep that tree coherent — every documented command exists, each skill stays
 inside its budget, every asset is routed from its ``SKILL.md``, the prompt
 mirror is the prompt directory itself — hold only because every author was
-careful. Each test below turns one property into a contract, reports every
-violation at once, and names the file and the rule that broke.
+careful. Each test below turns one property into a contract. Most report
+every violation at once and name the file and the rule that broke; the
+statement-window guard is the one that stops at its first failure.
 
 Nearly every contract reads a structure and never searches prose. Two read
 prose instead, because a structure cannot show that a name is gone or that a
