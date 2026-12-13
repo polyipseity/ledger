@@ -1150,6 +1150,24 @@ async def test_an_unexpected_error_loading_a_journal_is_reported(
     assert defects[0].detail == "loader of the future"
 
 
+@pytest.mark.anyio
+async def test_cancellation_while_loading_a_journal_propagates(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancelled scope must end the run, not become an unreadable defect."""
+
+    async def _cancel(*_args: object, **_kwargs: object) -> None:
+        """Raise the backend's cancellation error instead of loading the journal."""
+        raise get_cancelled_exc_class()("scope cancelled")
+
+    monkeypatch.setattr(clopen, "load_journal", _cancel)
+
+    with pytest.raises(get_cancelled_exc_class()):
+        await clopen.verify_family(
+            [StdPath(tmp_path) / "2026-04" / "self.journal"], "2026-06"
+        )
+
+
 def _write_chain(folder: StdPath) -> list[StdPath]:
     """Write one clean and one closing-less month, in two journal families."""
     june = _write_journal(
