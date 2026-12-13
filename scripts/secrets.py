@@ -254,7 +254,7 @@ def main(argv: Sequence[str]) -> int:
         return exc.code if isinstance(exc.code, int) else 2
     try:
         return _dispatch(args)
-    except ValueError as exc:
+    except secretsd.InvalidKey as exc:
         _print_error(str(exc))
         return 1
 

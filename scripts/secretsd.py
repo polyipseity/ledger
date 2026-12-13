@@ -7,6 +7,7 @@ over a private unix socket and never receive the identity or the whole file.
 
 import os
 import re
+import socket as socket_module
 import socketserver
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from .utils.secret_index import near_matches
 
 """Public symbols exported by this module."""
 __all__ = (
+    "InvalidKey",
     "Request",
     "Response",
     "require_key",
@@ -30,8 +32,14 @@ __all__ = (
     "socket_path",
 )
 
+"""Typeshed omits the POSIX-only constant on Windows; this daemon runs on POSIX."""
+_AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
+
 """Seconds a connection has to deliver its request line before it is closed."""
-READ_TIMEOUT = 5.0
+_READ_TIMEOUT = 5.0
+
+"""Seconds a startup probe waits to learn whether another daemon answers."""
+_PROBE_TIMEOUT = 1.0
 
 """The only key shape a request may carry, because sops reads it as a path."""
 _UUID_PATTERN = re.compile(
@@ -40,14 +48,18 @@ _UUID_PATTERN = re.compile(
 )
 
 
+class InvalidKey(ValueError):
+    """A key that is not a UUID, refused before sops reads it as a path."""
+
+
 def require_key(key: str) -> str:
     """Return ``key`` when it is a UUID, because sops reads it as a path.
 
     Raises:
-        ValueError: When ``key`` is not a UUID.
+        InvalidKey: When ``key`` is not a UUID.
     """
     if _UUID_PATTERN.fullmatch(key) is None:
-        raise ValueError(f"key {key!r} is not a UUID")
+        raise InvalidKey(f"key {key!r} is not a UUID")
     return key
 
 
@@ -187,11 +199,26 @@ def _dispatch(
     return Response(ok=True)
 
 
-def _remove_stale_socket(path: Path) -> None:
-    """Remove a socket file left by a dead daemon, refusing to destroy anything else.
+def _daemon_is_serving(path: Path) -> bool:
+    """Return True when a daemon answers on ``path``, and False when nothing listens.
 
     Raises:
-        OSError: When ``path`` holds an entry that is not a socket.
+        OSError: When the probe fails for any reason other than a refused connection.
+    """
+    with socket_module.socket(_AF_UNIX, socket_module.SOCK_STREAM) as probe:
+        probe.settimeout(_PROBE_TIMEOUT)
+        try:
+            probe.connect(fspath(path))
+        except ConnectionRefusedError:
+            return False
+    return True
+
+
+def _remove_stale_socket(path: Path) -> None:
+    """Remove a dead daemon's socket, refusing to disturb a file or a live daemon.
+
+    Raises:
+        OSError: When ``path`` holds a non-socket entry or a running daemon's socket.
     """
     try:
         mode = os.lstat(path).st_mode
@@ -199,6 +226,8 @@ def _remove_stale_socket(path: Path) -> None:
         return
     if not S_ISSOCK(mode):
         raise OSError(f"{path} exists and is not a socket")
+    if _daemon_is_serving(path):
+        raise OSError(f"{path} is in use by a running daemon")
     path.unlink()
 
 
@@ -229,12 +258,14 @@ def serve(
         @override
         def handle(self) -> None:
             """Validate the request, apply the timeout rules, and respond."""
-            self.request.settimeout(READ_TIMEOUT)
+            self.request.settimeout(_READ_TIMEOUT)
             stream = self.request.makefile("rb")
             try:
                 line = stream.readline()
             finally:
                 stream.close()
+            if not line:
+                return
             request = Request.model_validate_json(line.decode("utf-8"))
             now = clock()
             if (

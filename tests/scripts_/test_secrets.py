@@ -342,7 +342,10 @@ def test_a_malformed_mapping_exits_three_with_the_pause_line(
         """Return the document the daemon cannot read as string pairs."""
         return bad.read_text(encoding="utf-8")
 
-    assert secrets.daemon_main(file=bad, runner=broken) == 3
+    assert (
+        secrets.daemon_main(file=bad, path=Path(tmp_path) / "s.sock", runner=broken)
+        == 3
+    )
     captured = capsys.readouterr()
     assert captured.out == f"{secrets.PAUSE_LINE}\n"
     assert captured.err.startswith("error: ")

@@ -511,18 +511,62 @@ def test_a_stale_socket_does_not_block_the_next_start(
 
 def test_a_file_at_the_socket_path_is_refused(tmp_path: PathLike[str]) -> None:
     """A file parked at the socket path is reported, never destroyed."""
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        path = Path(socket_dir) / "s.sock"
+        path.write_text("parked")
+        with pytest.raises(OSError, match="is not a socket"):
+            secretsd._remove_stale_socket(path)
+        assert path.read_text() == "parked", "the parked file must survive"
+
+
+def test_a_second_daemon_refuses_a_running_socket(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start on a live socket is refused instead of stealing it."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    refusals: list[OSError] = []
+
+    def start_again(path: Path) -> None:
+        """Run a second daemon on ``path`` and keep the refusal it raises."""
+        try:
+            secretsd.serve(path=path, file=file, runner=runner, clock=clock)
+        except OSError as exc:
+            refusals.append(exc)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        second = Thread(target=start_again, args=(daemon.path,), daemon=True)
+        second.start()
+        second.join(timeout=5)
+        assert not second.is_alive(), "the second daemon must stop instead of serving"
+        assert len(refusals) == 1, "the second daemon must raise exactly once"
+        assert "in use by a running daemon" in str(refusals[0])
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the running daemon must keep serving"
+
+
+def test_a_connect_and_close_leaves_no_traceback(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A probe that connects and closes is not an error, so the daemon stays quiet."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
     clock = Clock(0.0)
     runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
 
-    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
-        path = Path(socket_dir) / "s.sock"
-        path.write_text("parked")
-        with pytest.raises(OSError, match="is not a socket"):
-            secretsd.serve(path=path, file=file, runner=runner, clock=clock)
-        assert path.read_text() == "parked", "the parked file must survive"
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        with socket(AF_UNIX, SOCK_STREAM) as probe:
+            probe.connect(fspath(daemon.path))
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must keep serving after a probe"
+    captured = capsys.readouterr()
+    assert captured.err == "", "a connect-and-close probe must not print a traceback"
 
 
 def test_a_silent_client_cannot_stall_the_daemon(
@@ -534,7 +578,7 @@ def test_a_silent_client_cannot_stall_the_daemon(
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
     clock = Clock(0.0)
     runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
-    monkeypatch.setattr(secretsd, "READ_TIMEOUT", 0.2)
+    monkeypatch.setattr(secretsd, "_READ_TIMEOUT", 0.2)
 
     with running_daemon(monkeypatch, file, runner, clock) as daemon:
         with socket(AF_UNIX, SOCK_STREAM) as silent:
