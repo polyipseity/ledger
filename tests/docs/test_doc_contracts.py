@@ -324,16 +324,20 @@ def _span_names_a_path(span: str) -> bool:
 
     A span is a path when it carries two segments, no whitespace or placeholder
     character, and a leading segment spelled like a directory of this
-    repository. An account name, a commodity pair, a command, a bare directory
-    name, and a ``YYYY`` template each fail one of those, so they are read as
-    what they are rather than resolved as files.
+    repository, or a parent-directory segment. An account name, a commodity
+    pair, a command, a bare directory name, and a ``YYYY`` template each fail
+    one of those, so they are read as what they are rather than resolved as
+    files.
     """
     target = span.partition("::")[0]
     if "/" not in target.strip("/") or any(character.isspace() for character in target):
         return False
     if any(character in _PLACEHOLDER or character == ":" for character in target):
         return False
-    return bool(_REPO_SEGMENT.fullmatch(target.split("/", 1)[0]))
+    first = target.split("/", 1)[0]
+    if first in {"..", "."}:
+        return True
+    return bool(_REPO_SEGMENT.fullmatch(first))
 
 
 def _resolves(document: Path, token: str) -> bool:
@@ -786,8 +790,9 @@ def test_emptied_document_trees_fail_their_contracts(
 def test_document_paths_resolve() -> None:
     """Assert every relative path an agent-facing document names can be opened.
 
-    The documents are `AGENTS.md`, `README.md`, and every markdown file under
-    `.agents/`. A path is a link target, or an inline-code span that reads as
+    The documents are the ones `_path_documents()` returns: `AGENTS.md`,
+    `README.md`, and every markdown file under `.agents/` outside the gitignored
+    workspace. A path is a link target, or an inline-code span that reads as
     one: a fragment, a URL, and a span carrying a placeholder (`<name>`, a
     `YYYY` template) name no file by construction and are exempt.
     """
@@ -1001,3 +1006,11 @@ def test_no_document_calls_the_gate_a_verification_pass() -> None:
         if _RETIRED_GATE.search(_read(document))
     ]
     assert not offenders, f"these documents keep the old gate name: {offenders}"
+
+
+def test_a_parent_segment_names_a_path() -> None:
+    """A pointer written from a nested skill is a path like any other."""
+    assert _span_names_a_path("../ingest/examples.md")
+    assert _span_names_a_path("./examples.md")
+    assert not _span_names_a_path("..")
+    assert not _span_names_a_path("../")

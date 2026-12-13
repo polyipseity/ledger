@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pytest import MonkeyPatch
 
-from tests.docs import test_doc_contracts
+from tests.docs.test_doc_contracts import _path_documents
 
 """Public symbols exported by this module (none)."""
 __all__ = ()
@@ -21,9 +21,6 @@ REPO_ROOT = Path(__file__).parents[2]
 
 """The combined byte ceiling for `AGENTS.md` and the instruction files."""
 INSTRUCTION_BUDGET_BYTES = 100_000
-
-"""The gitignored private workspace, which no tracked document may link."""
-WORKSPACE_DIR = REPO_ROOT / ".agents" / "workspace"
 
 """The repository's git ignore file, which is what keeps a workspace note uncommitted."""
 GIT_IGNORE = REPO_ROOT / ".gitignore"
@@ -76,11 +73,14 @@ def test_instruction_bytes_counts_a_nested_instruction_file(
 def test_instruction_bytes_exceeds_the_ceiling_on_an_oversized_tree(
     tmp_path: PathLike[str],
 ) -> None:
-    """A tree above the ceiling is measurably above it."""
+    """The measurement is exact at the ceiling, and one byte over is one byte over."""
     root = Path(tmp_path)
+    (root / "AGENTS.md").write_bytes(b"a" * INSTRUCTION_BUDGET_BYTES)
+    assert instruction_bytes(root) == INSTRUCTION_BUDGET_BYTES
     (root / ".agents" / "instructions").mkdir(parents=True)
-    (root / "AGENTS.md").write_bytes(b"a" * (INSTRUCTION_BUDGET_BYTES + 1))
-    assert instruction_bytes(root) > INSTRUCTION_BUDGET_BYTES
+    over = root / ".agents" / "instructions" / "over.instructions.md"
+    over.write_bytes(b"a")
+    assert instruction_bytes(root) == INSTRUCTION_BUDGET_BYTES + 1
 
 
 def test_the_instruction_tree_stays_inside_the_budget() -> None:
@@ -98,12 +98,7 @@ def test_no_tracked_file_links_the_private_workspace() -> None:
     and every markdown file under `.agents/` outside the workspace itself — and
     it exempts the workspace policy, which has to name the folder it governs.
     """
-    sources = [REPO_ROOT / "AGENTS.md", REPO_ROOT / "README.md"]
-    sources.extend(
-        document
-        for document in sorted((REPO_ROOT / ".agents").rglob("*.md"))
-        if WORKSPACE_DIR not in document.parents
-    )
+    sources = _path_documents()
     policy = REPO_ROOT / ".agents" / "instructions" / "workspace.instructions.md"
     offenders = [
         document
@@ -134,10 +129,12 @@ def test_the_document_scan_skips_the_private_workspace(
     (root / "AGENTS.md").write_text("# Agents\n", encoding="UTF-8")
     instruction.write_text("# One\n", encoding="UTF-8")
     note.write_text("`nowhere/missing.md`\n", encoding="UTF-8")
-    monkeypatch.setattr(test_doc_contracts, "REPO_ROOT", root)
-    monkeypatch.setattr(test_doc_contracts, "AGENTS_DIR", agents)
-    monkeypatch.setattr(test_doc_contracts, "WORKSPACE_DIR", agents / "workspace")
-    scanned = test_doc_contracts._path_documents()
+    monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", root)
+    monkeypatch.setattr("tests.docs.test_doc_contracts.AGENTS_DIR", agents)
+    monkeypatch.setattr(
+        "tests.docs.test_doc_contracts.WORKSPACE_DIR", agents / "workspace"
+    )
+    scanned = _path_documents()
     assert root / "AGENTS.md" in scanned
     assert instruction in scanned
     assert note not in scanned
