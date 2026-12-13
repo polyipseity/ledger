@@ -1,7 +1,7 @@
 ---
 name: Account taxonomy
 description: "Use when choosing, reviewing, or adding a ledger account — what each account the preludes declare means, and where a new account belongs in the hierarchy."
-applyTo: "ledger/**/*.journal"
+applyTo: "**/*.journal"
 ---
 
 # Account taxonomy
