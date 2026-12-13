@@ -1417,6 +1417,61 @@ async def test_malformed_month_directory_reported(
 
 
 @pytest.mark.anyio
+async def test_a_dormant_stream_needs_no_closing_after_its_last_one(
+    tmp_path: PathLike[str],
+) -> None:
+    """A stream that stopped trading may end on an opening and nothing else."""
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    april = _write_named(
+        folder, "2026-04", "self.alternatives.journal", _clean_month("2026-04", "0.00")
+    )
+    june = _write_named(
+        folder,
+        "2026-06",
+        "self.alternatives.journal",
+        """\
+2026-06-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+
+    defects = await clopen.verify_family([april, june], "2026-12")
+
+    assert list(defects) == []
+
+
+@pytest.mark.anyio
+async def test_a_gap_before_the_newest_closed_month_is_still_a_defect(
+    tmp_path: PathLike[str],
+) -> None:
+    """A month between two closed ones without a closing keeps its defect."""
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    april = _write_named(
+        folder, "2026-04", "self.alternatives.journal", _clean_month("2026-04", "0.00")
+    )
+    may = _write_named(
+        folder,
+        "2026-05",
+        "self.alternatives.journal",
+        """\
+2026-05-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+    june = _write_named(
+        folder, "2026-06", "self.alternatives.journal", _clean_month("2026-06", "0.00")
+    )
+
+    defects = await clopen.verify_family([april, may, june], "2026-12")
+
+    assert _kinds(defects) == [("2026-05", "missing_closing")]
+
+
+@pytest.mark.anyio
 async def test_verify_rejects_malformed_period(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

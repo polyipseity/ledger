@@ -31,7 +31,7 @@ These names are the whole agent-facing surface, and every one runs from the repo
 | `bun run format:py`        | Python only: ruff fixes and format, then ty                                                    |
 | `bun run test`             | before pushing: pytest                                                                         |
 
-The boundary tool is `scripts/clopen.py`, and it holds two commands. `close` is the owner's decision: `uv run --locked -m scripts.clopen close <YYYY-MM>` runs when the owner runs it, or when the owner dispatches an agent with a named range (`ledger-migrator`, which never chooses its own range). `verify` is a read-only diagnostic any agent may run, ordinary entry work included: `uv run --locked -m scripts.clopen verify` reports the boundary chain and is never a gate and never a green signal. The chain is red today by design, so an agent that notices a boundary defect reports it and stops.
+The boundary tool is `scripts/clopen.py`, and it holds two commands. `close` is the owner's decision: `uv run --locked -m scripts.clopen close <YYYY-MM>` runs when the owner runs it, or when the owner dispatches an agent with a named range (`ledger-migrator`, which never chooses its own range). `verify` is a read-only diagnostic any agent may run, ordinary entry work included: `uv run --locked -m scripts.clopen verify` reports the boundary chain and is never a gate and never a green signal. The chain is red today by design: the repair waits on the owner fixing the transactions the defects sit in, so an agent that notices a boundary defect reports it and stops.
 
 ### Invocation law
 

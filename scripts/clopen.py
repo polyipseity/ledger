@@ -16,15 +16,17 @@ month, and reports every boundary defect as one ``journal:month: kind: detail``
 line. ``hledger check`` passes on a ledger whose monthly chain is broken,
 because a month that never received its ``closing balances`` transaction simply
 lets the balances roll forward: no assertion is violated, so nothing else
-notices, and this subcommand is the tool that does. Months before the current
-month need both boundaries, the current month needs only its opening, and later
-months must carry neither. On top of that presence rule, the boundaries are
-checked in content: the opening must sit first in the month and the closing
-last, every closing posting must assert a zero balance, every asset, cash, and
-liability account with a non-zero balance must be zeroed by the closing, and
-each month's opening must negate the closing of the month before it in the same
-journal family. A month whose journal cannot be read reports that one defect
-and breaks the chain, so its neighbours are never compared across the gap.
+notices, and this subcommand is the tool that does. Each journal stream anchors
+at its own newest closed month at or before the current one: the months before
+the anchor need both boundaries, the anchor and the months after it need their
+opening, and months after the current one must carry neither. On top of that
+presence rule, the boundaries are checked in content: the opening must sit
+first in the month and the closing last, every closing posting must assert a
+zero balance, every asset, cash, and liability account with a non-zero balance
+must be zeroed by the closing, and each month's opening must negate the closing
+of the month before it in the same journal family. A month whose journal cannot
+be read reports that one defect and breaks the chain, so its neighbours are
+never compared across the gap.
 
 ``verify`` is read-only by construction: it never writes a journal, never
 touches the run cache, and never repairs what it reports. Every argument and
@@ -664,6 +666,22 @@ class Defect:
     detail: str
 
 
+def _anchor_month(months: Sequence[tuple[str, bool]], now_month: str) -> str:
+    """Return the newest month a stream must be closed up to.
+
+    Each pair is a month and whether it carries a closing block. The newest
+    closed month at or before ``now_month`` is the anchor: every month before
+    it must carry both boundary blocks, and the months after it are the
+    stream's live tail, which may end on an opening. A stream closed nowhere at
+    or before ``now_month`` anchors at ``now_month``, so its whole history keeps
+    the older rule.
+    """
+    closed = [
+        month for month, has_closing in months if has_closing and month <= now_month
+    ]
+    return max(closed, default=now_month)
+
+
 async def verify_family(
     journals: Sequence[PathLike[str]], now_month: str
 ) -> Sequence[Defect]:
@@ -672,8 +690,11 @@ async def verify_family(
     Journals are grouped by filename, since ``self.journal`` and
     ``self.alternatives.journal`` are separate chains, and each group is walked
     in month order so that a month's opening can be compared with the closing
-    of the month before it in the same chain. ``now_month`` decides which
-    boundaries must be present, which may be present, and which must be absent.
+    of the month before it in the same chain. A stream is judged against its
+    own anchor: the newest month at or before ``now_month`` that carries a
+    closing block. Every month before the anchor must carry both blocks, the
+    anchor and the months after it must open, and a month after ``now_month``
+    must carry neither.
 
     A journal that cannot be read reports one ``UNREADABLE`` defect and breaks
     its chain in both directions, so the months around the gap are never
@@ -689,15 +710,28 @@ async def verify_family(
 
     defects: list[Defect] = []
     for name in sorted(groups):
-        previous: Journal | None = None
+        loaded: list[Journal | None] = []
         for path in sorted(groups[name], key=lambda journal: journal.parent.name):
             try:
-                journal = await load_journal(path)
+                loaded.append(await load_journal(path))
             except Unreadable as exc:
                 defects.append(_unreadable(path, exc.detail))
+                loaded.append(None)
+        anchor = _anchor_month(
+            [
+                (journal.month, journal.closing is not None)
+                for journal in loaded
+                if journal is not None
+            ],
+            now_month,
+        )
+        previous: Journal | None = None
+        for journal in loaded:
+            if journal is None:
                 previous = None
                 continue
-            defects.extend(_presence_defects(journal, now_month))
+            path = journal.path
+            defects.extend(_presence_defects(journal, anchor, now_month))
             defects.extend(_ordering_defects(journal))
             linked = True
             if journal.closing is not None:
@@ -761,14 +795,21 @@ async def _closed_accounts(path: StdPath) -> frozenset[str]:
     return frozenset(accounts)
 
 
-def _presence_defects(journal: Journal, now_month: str) -> Iterator[Defect]:
-    """Yield defects for boundaries the month's class requires or forbids."""
-    if journal.month < now_month:
+def _presence_defects(
+    journal: Journal, anchor: str, now_month: str
+) -> Iterator[Defect]:
+    """Yield defects for boundaries the month's place in its stream requires.
+
+    A month before the anchor must open and close. The anchor and the live tail
+    after it must open, and a tail month may leave its closing to the month
+    that trades in it. A month after ``now_month`` must carry neither block.
+    """
+    if journal.month < anchor:
         if journal.opening is None:
             yield _defect(journal, DefectKind.MISSING_OPENING, _MISSING_OPENING)
         if journal.closing is None:
             yield _defect(journal, DefectKind.MISSING_CLOSING, _MISSING_CLOSING)
-    elif journal.month == now_month:
+    elif journal.month <= now_month:
         if journal.opening is None:
             yield _defect(journal, DefectKind.MISSING_OPENING, _MISSING_OPENING)
     else:

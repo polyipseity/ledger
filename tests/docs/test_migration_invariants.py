@@ -19,8 +19,9 @@ __all__ = ()
 """Why this test is skipped, in the terms the owner needs to lift it."""
 SKIP_REASON = (
     "monthly boundary chain unrepaired: "
-    "`uv run --locked -m scripts.clopen verify` still reports defects, and "
-    "`.agents/skills/migrate/SKILL.md` holds the repair procedure. "
+    "`uv run --locked -m scripts.clopen verify` still reports defects, the "
+    "repair waits on the owner fixing the transactions those defects sit in, "
+    "and `.agents/skills/migrate/SKILL.md` holds the procedure. "
     "Remove this skip only after that command reports no defects."
 )
 
