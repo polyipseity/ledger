@@ -60,7 +60,7 @@ Markdown is linted by `markdownlint-cli2` and formatted by Prettier, configured 
 
 **`gpg` is locked.** The owner must unlock the keyring. Agents never import keys, unlock agents, or bypass the secrets daemon.
 
-**A secrets command exits 3 or 4.** Exit 3 means the daemon socket is missing or unusable, or the mapping cannot be read or parsed; exit 4 means the daemon is locked or expired. `bun run secrets status` reports the daemon state; only the owner can start it again with the decryption identity.
+**A secrets command exits 1, 3, or 4.** Exit 3 means the daemon socket is missing or unusable, or the mapping cannot be read or parsed; exit 4 means the daemon is locked or expired; exit 1 means the command failed and printed an `error:` line. `bun run secrets status` reports the daemon state; only the owner can start it again with the decryption identity.
 
 **A task cannot find `bun`, `uv`, or `sops`.** Every task reads `PATH`. `command -v bun uv sops` names the ones your shell resolves.
 
