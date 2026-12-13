@@ -9,7 +9,7 @@ This aspect decides what money coming in contributes: whether it is revenue in i
 
 ## When to use
 
-A statement row, payslip, invoice, or notification that increases an asset with money the owner keeps. A platform sale's gross, fee, and payout are `../ingest-platform/SKILL.md`'s, a second commodity is `../ingest-currency/SKILL.md`'s, money lent and repaid is `../ingest-lending/SKILL.md`'s, and money moving between the owner's own accounts is a transfer, never revenue.
+A statement row, payslip, invoice, or notification that increases an asset with money the owner keeps. A platform sale's gross, fee, and payout are `../ingest-platform/SKILL.md`'s, a second commodity is `../ingest-currency/SKILL.md`'s, money lent and repaid is `../ingest-lending/SKILL.md`'s, and money moving between the owner's own accounts is a transfer, never revenue. A refund the owner issues to a counterparty is `../ingest-platform/SKILL.md`'s.
 
 ## Rules
 
@@ -31,7 +31,7 @@ A statement row, payslip, invoice, or notification that increases an asset with 
 A payslip prints a salary of 20 000.00 HKD, paid into the bank at 12:00:00:
 
 ```hledger
-2026-06-30 <employer-uuid>  ; activity: work, time: 12:00:00, timezone: UTC+08:00
+2026-06-30 <employer-uuid>  ; activity: paycheck, time: 12:00:00, timezone: UTC+08:00
     assets:banks:<bank-uuid>:HKD current   20 000.00 HKD
     revenues:incomes:work                 -20 000.00 HKD
 ```

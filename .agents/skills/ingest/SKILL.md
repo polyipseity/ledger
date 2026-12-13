@@ -37,9 +37,9 @@ The run is idempotent by construction: a second pass over the same source report
 
 ## Later documents
 
-A later source corrects, completes, or contradicts an entry an earlier source produced, and the entry is edited rather than duplicated. The more specific source wins a field: a statement wins the posted amount and the settlement date, a receipt wins the items and the printed venue, and a confirmation wins the time.
+A later source corrects, completes, or contradicts an entry an earlier source produced, and the entry is edited rather than duplicated. The more specific source wins a field, but only a field the aspect that owns the row allows to change: a statement wins the time it prints, a receipt wins the items and the printed venue, and a confirmation wins the time. A contradicted amount, payee, or posting that the owning aspect does not permit is reported instead of written.
 
-Two equally specific sources that disagree stop the row, and so does a difference that moves a month boundary. Each applied correction is an `update` in the report with the value before and after, unless the aspect that owns the field says the change is too fine for the table, and the superseded value is kept in the workspace so the owner can see what changed and why.
+Two equally specific sources that disagree stop the row, and so does a difference that moves a month boundary. Each applied correction is an `update` in the report with the value before and after, unless the aspect that owns the field says the change is too fine for the table, and the superseded value is kept in the workspace so the owner can see what changed and why. A correction that lands in a month already closed goes through the boundary repair `../migrate/SKILL.md` owns, because editing the entry there breaks the closing block and the opening that follows it.
 
 ## Matching procedure
 

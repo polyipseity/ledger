@@ -14,7 +14,7 @@ A statement row whose other side is another asset or liability account the prelu
 ## Rules
 
 1. **Two sides, no value created.** The movement's own postings take value out of one asset or liability and put it into another; nothing about the movement itself is an expense or a revenue.
-2. **One movement, one claim.** A sending row and its receiving row are two views of one movement. Claim it once, keyed on the amount, the two accounts, and the date, and the mirror row then takes `no action` because the entry already encodes it.
+2. **One movement, one claim.** A sending row and its receiving row are two views of one movement. Claim it once, matching the mirror row against the counterparty posting on its day rather than against a payee, because a receiving row often prints none the prelude declares, and the mirror row then takes `no action` because the entry already encodes it.
 3. **A card payment clears the liability.** Paying a card bill posts from the bank to `liabilities:credit cards:<uuid>`, carries `activity: repayment`, and never repeats the purchase expenses the statement already holds.
 4. **A fee joins as its own posting.** A bank charge, wire fee, or withdrawal fee posts to `expenses:fees:banking` in the same entry, never folded into the moved amount.
 5. **A wallet top-up is not spending.** The bank or cash side decreases and the wallet increases; the purchase that empties the wallet is its own claim later.

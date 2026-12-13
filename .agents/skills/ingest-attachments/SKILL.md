@@ -9,7 +9,7 @@ This aspect decides what may be taken out of an image or a PDF and what may not:
 
 ## When to use
 
-A photographed receipt, a wallet or banking-app screenshot, a statement exported as a PDF, an e-ticket, an invoice, or the OCR text produced from one. The originals belong under `sources/`, which git ignores, and their transcriptions under `sources/output/`.
+A photographed receipt, a wallet or banking-app screenshot, a statement exported as a PDF, an e-ticket, an invoice, or the OCR text produced from one. The originals belong under `sources/`, which git ignores, and their transcriptions under `sources/output/`. Notes a run keeps about them that are not a transcript belong in the gitignored workspace, which `../../instructions/workspace.instructions.md` governs.
 
 ## Rules
 

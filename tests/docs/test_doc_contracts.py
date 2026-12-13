@@ -735,10 +735,12 @@ def _agent_violations(directory: Path) -> list[str]:
 def _instruction_violations(directory: Path) -> list[str]:
     """Return every instruction file that does not declare what and where it is.
 
-    A directory holding no instruction file is itself a violation, so deleting
-    the instruction tree cannot turn the contract green.
+    The walk is recursive, so an instruction file in a subdirectory is checked
+    the same way the budget contract measures it. A directory holding no
+    instruction file is itself a violation, so deleting the instruction tree
+    cannot turn the contract green.
     """
-    documents = sorted(directory.glob("*.md"))
+    documents = sorted(directory.rglob("*.md"))
     if not documents:
         return [f"{directory}: holds no instruction file"]
     return [

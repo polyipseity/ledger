@@ -28,7 +28,7 @@ Journals and docs name a payee or an account by UUID placeholder, so an entry re
     assets:banks:<bank-uuid>             -50.00 HKD
 ```
 
-The `<bank-uuid>` placeholder stands for a UUID whose pair sits in the mapping. A confidential value never enters a journal, a document, a commit message, or a test fixture; what enters is the UUID, and `.agents/skills/add-payee/SKILL.md` declares the prelude line that carries it. The gitignored workspace directory is the only place a confidential transcription may sit, and [`workspace.instructions.md`](workspace.instructions.md) governs it.
+The `<bank-uuid>` placeholder stands for a UUID whose pair sits in the mapping. A confidential value never enters a journal, a document, a commit message, or a test fixture; what enters is the UUID, and `.agents/skills/add-payee/SKILL.md` declares the prelude line that carries it. A confidential transcription may sit only in the gitignored `sources/` tree or the gitignored workspace, and [`workspace.instructions.md`](workspace.instructions.md) governs the second.
 
 - **One entity keeps one UUID.** Reuse the pair a prelude already carries instead of minting a second one, so the ledger's history resolves consistently.
 - **A new confidential entity needs a new UUID**, and that pair is the owner's to add.

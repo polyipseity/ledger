@@ -25,6 +25,15 @@ INSTRUCTION_BUDGET_BYTES = 100_000
 """The gitignored private workspace, which no tracked document may link."""
 WORKSPACE_DIR = REPO_ROOT / ".agents" / "workspace"
 
+"""The repository's git ignore file, which is what keeps a workspace note uncommitted."""
+GIT_IGNORE = REPO_ROOT / ".gitignore"
+
+"""The formatter's ignore file, which keeps the formatters out of a workspace note."""
+PRETTIER_IGNORE = REPO_ROOT / ".prettierignore"
+
+"""The line both ignore files carry so the workspace is ignored as a directory."""
+WORKSPACE_IGNORE_LINE = "/.agents/workspace/"
+
 
 def instruction_files(root: PathLike[str]) -> list[Path]:
     """Return the always-loaded instruction files under `root`, in stable order."""
@@ -83,7 +92,12 @@ def test_the_instruction_tree_stays_inside_the_budget() -> None:
 
 
 def test_no_tracked_file_links_the_private_workspace() -> None:
-    """A tracked document never points into the gitignored workspace."""
+    """A tracked document never points into the gitignored workspace.
+
+    The scan covers the tracked documents it names — `AGENTS.md`, `README.md`,
+    and every markdown file under `.agents/` outside the workspace itself — and
+    it exempts the workspace policy, which has to name the folder it governs.
+    """
     sources = [REPO_ROOT / "AGENTS.md", REPO_ROOT / "README.md"]
     sources.extend(
         document
@@ -128,3 +142,17 @@ def test_the_document_scan_skips_the_private_workspace(
     assert instruction in scanned
     assert note not in scanned
     assert note in sorted(agents.rglob("*.md"))
+
+
+def test_both_ignore_files_exclude_the_private_workspace() -> None:
+    """`.gitignore` and `.prettierignore` each ignore the workspace as a directory.
+
+    The privacy design rests on two mechanisms rather than one: git must not
+    commit a workspace note, and a formatter must not read one. Both files
+    state the same anchored directory line, so losing it from either one opens
+    the workspace to that tool.
+    """
+    for path in (GIT_IGNORE, PRETTIER_IGNORE):
+        assert WORKSPACE_IGNORE_LINE in path.read_text(encoding="UTF-8").splitlines(), (
+            f"{path.name} does not carry {WORKSPACE_IGNORE_LINE}"
+        )
