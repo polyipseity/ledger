@@ -23,7 +23,7 @@ A statement row whose other side is another asset or liability account the prelu
 
 1. Read the description and the sign, and name the two accounts the movement joins.
 2. Check whether the mirror row is already in the ledger on the same day for the opposite amount; if it is, claim the movement once and note the pair.
-3. Post the two sides with the tags `../ingest-tags/SKILL.md` requires, then hand the claim back to `ingest` for matching and the gate. The bank of worked blocks is `../ingest/examples.md`.
+3. Post the two sides with the tags `../ingest-tags/SKILL.md` requires, then hand the claim back to `ingest` for matching and the gate; the bank of worked blocks is `../ingest/examples.md`.
 
 ## Worked example
 

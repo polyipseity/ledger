@@ -36,6 +36,7 @@ from pytest import MonkeyPatch
 from ruamel.yaml.error import YAMLError
 
 from scripts import clopen
+from scripts.format import _sort_props
 
 """Public symbols exported by this module (none)."""
 __all__ = ()
@@ -934,21 +935,21 @@ def test_statement_states_the_two_minute_window_and_no_silent_update() -> None:
 
 
 def test_examples_bank_headers_sort_their_comment_keys() -> None:
-    """Assert every transaction header in the bank keeps the formatter's order.
+    """Assert every `;`-commented transaction header in the bank survives formatting.
 
     Examples are never run through the journal formatter, so nothing else
-    catches a header the formatter would rewrite. A header this test accepts is
-    one `ledger/**` would keep as written.
+    catches a header the formatter would rewrite. Each header is compared with
+    `scripts/format.py`'s own ordering, so a header this test accepts is one the
+    formatter emits unchanged.
     """
     bank = (SKILLS_DIR / "ingest" / "examples.md").read_text(encoding="UTF-8")
     headers = [
         line for line in bank.splitlines() if re.match(r"^\d{4}-\d{2}-\d{2} .*;", line)
     ]
     assert headers
-    offenders = [
-        line
-        for line in headers
-        if [key.strip() for key in line.split(";", 1)[1].split(",")]
-        != sorted(key.strip() for key in line.split(";", 1)[1].split(","))
-    ]
-    assert not offenders, f"these headers are out of order: {offenders}"
+    offenders: list[str] = []
+    for line in headers:
+        formatted = _sort_props(line)
+        if formatted != line:
+            offenders.append(f"{line!r} would be formatted as {formatted!r}")
+    assert not offenders, f"these headers are not formatter-stable: {offenders}"
