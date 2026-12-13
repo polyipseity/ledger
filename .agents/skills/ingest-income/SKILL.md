@@ -5,7 +5,7 @@ description: Use when money comes to the owner — a salary, a wage, a freelance
 
 # ingest-income
 
-This aspect decides what money coming in contributes: whether it is revenue in its own right or a reversal of an earlier expense, which account receives it, and how a withheld amount is separated from the gross. `ingest` owns intake, matching, the add/update/no-op decision, and the verification gate; `../../instructions/transaction-format.instructions.md` owns the syntax; `../../instructions/accounts.instructions.md` owns the account meanings; `../fix-journals/SKILL.md` owns the check loop.
+This aspect decides what money coming in contributes: whether it is revenue in its own right or a reversal of an earlier expense, which account receives it, and how a withheld amount is separated from the gross. `ingest` owns intake, matching, the add/update/no-op decision, and the validation gate; `../../instructions/transaction-format.instructions.md` owns the syntax; `../../instructions/accounts.instructions.md` owns the account meanings; `../fix-journals/SKILL.md` owns the check loop.
 
 ## When to use
 

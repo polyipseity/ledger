@@ -17,15 +17,16 @@ A photographed receipt, a wallet or banking-app screenshot, a statement exported
 2. **The ledger keeps the transcription, not the image.** No attachment, page rendering, or OCR text is copied into `ledger/**` or anywhere else tracked; the scan stays where it was read, and only its text reaches the journal.
 3. **Identifiers come from the mapping.** Record the printed keys that `../ingest/id_mappings.yml` names for that payee, in its order. One it excludes — a bank account identifier, a constant debtor-reference token — and any bare card, wallet, or account number on the page stay out of the journal, the filename, and the report.
 4. **The filename is not an identifier.** A scan name never stands in for a receipt, order, or transaction id, and never becomes part of an account.
-5. **A page can hold several receipts, and an entry several pages.** Match each receipt on the page to its own entry, and pair the pages of one long receipt as a single entry.
-6. **An unreadable field goes to the owner, not to a fabricated value.** Where the merchant, the amount, or the tender cannot be read, the entry is pending (`!`) with `0.00` or the amount that is known, and its header carries the scan name as a bare note so the pair can be found again; then ask.
-7. **Two readings are reported, not chosen.** A character that could be read two ways, and whose reading would change an amount, a date, or a payee, is quoted both ways in the report.
-8. **Nothing is dropped silently.** Every attachment either produces an entry or is named in the report as unprocessed.
+5. **A page can hold several transactions, and an entry several pages.** Each transaction the page prints is its own claim and its own match, and the pages of one long receipt pair as a single entry.
+6. **A page whose rows carry no per-transaction amount is a summary, not a claim.** A totals page, a month's summary, or a run of rows stating only balances gives no amount for any one transaction, so it stops the run and asks instead of producing a claim.
+7. **An unreadable field goes to the owner, not to a fabricated value.** Where the merchant, the amount, or the tender cannot be read, the entry is pending (`!`) with `0.00` or the amount that is known, and its header carries the scan name as a bare note so the pair can be found again; then ask.
+8. **Two readings are reported, not chosen.** A character that could be read two ways, and whose reading would change an amount, a date, or a payee, is quoted both ways in the report.
+9. **Nothing is dropped silently.** Every attachment either produces an entry or is named in the report as unprocessed.
 
 ## Procedure
 
-1. Read every page and list the receipts it holds, with the text each one prints.
-2. Transcribe the printed fields of each receipt: payee, date, time, amounts, item names, identifiers, tender.
+1. Read every page, note whether it is a summary, and list the transactions it holds with the text each one prints.
+2. Transcribe the printed fields of each transaction: payee, date, time, amounts, item names, identifiers, tender.
 3. Resolve the payee (`../ingest-payee/SKILL.md`) and the printed key set (`../ingest/id_mappings.yml`).
 4. Build each entry, leaving the metadata to `../ingest-tags/SKILL.md` and the itemization to the aspect that owns the accounts involved.
 5. Flag every page you could not read, quoting both readings.

@@ -78,7 +78,7 @@ The shape decides, not the file type. A PDF invoice and a photographed invoice a
 
 ## Batching and delegation
 
-One to three claims are written here directly, one at a time, each settled before the next is read. Four or more are one `ledger-entry-writer` child per claim: each returns a formatted block plus its status, and this session merges the blocks, sorts them into the target journal's chronological order, and runs the single verification pass below. In this mode a child never edits a journal, because the merge and the ordering are what the batch has to get right once.
+One to three claims are written here directly, one at a time, each settled before the next is read. Four or more are one `ledger-entry-writer` child per claim: each returns a formatted block plus its status, and this session merges the blocks, sorts them into the target journal's chronological order, and runs the single validation pass below. In this mode a child never edits a journal, because the merge and the ordering are what the batch has to get right once.
 
 ## Workspace
 
