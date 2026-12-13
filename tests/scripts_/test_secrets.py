@@ -177,6 +177,25 @@ def test_list_main_missing_file_exits_three(
     assert capsys.readouterr().out == ""
 
 
+def test_a_mapping_that_is_not_a_mapping_exits_three(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A mapping with no mapping at its top level is a file failure, not a traceback."""
+    bad = Path(tmp_path) / "mappings.yml"
+    bad.write_text("- not\n- a mapping\n", encoding="utf-8")
+    monkeypatch.setattr(secrets, "MAPPING_FILE", bad)
+
+    for argv in (["list"], ["grep", "."]):
+        assert secrets.main(argv) == 3, f"{argv} must report an unreadable mapping"
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err.startswith("error: "), (
+            "the failure must print one error line"
+        )
+
+
 def test_get_main_sends_request_and_prints_value(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

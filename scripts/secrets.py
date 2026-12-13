@@ -21,6 +21,8 @@ from subprocess import run
 from time import monotonic
 from typing import TextIO, cast
 
+from pydantic import ValidationError
+
 from . import secretsd
 from .utils.secret_index import read_keys
 
@@ -76,10 +78,11 @@ def list_main(file: PathLike[str] | None = None, *, out: TextIO | None = None) -
     source = MAPPING_FILE if file is None else file
     try:
         text = Path(source).read_text(encoding="utf-8")
-    except OSError as exc:
+        keys = read_keys(text)
+    except (OSError, ValidationError) as exc:
         _print_error(str(exc))
         return 3
-    for key in read_keys(text):
+    for key in keys:
         print(key, file=stream)
     return 0
 
@@ -100,10 +103,11 @@ def grep_main(
     source = MAPPING_FILE if file is None else file
     try:
         text = Path(source).read_text(encoding="utf-8")
-    except OSError as exc:
+        keys = read_keys(text)
+    except (OSError, ValidationError) as exc:
         _print_error(str(exc))
         return 3
-    for key in read_keys(text):
+    for key in keys:
         if expression.search(key):
             print(key, file=stream)
     return 0

@@ -509,7 +509,7 @@ def test_a_stale_socket_does_not_block_the_next_start(
             daemon.close()
 
 
-def test_a_file_at_the_socket_path_is_refused(tmp_path: PathLike[str]) -> None:
+def test_a_file_at_the_socket_path_is_refused() -> None:
     """A file parked at the socket path is reported, never destroyed."""
     with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
         path = Path(socket_dir) / "s.sock"
