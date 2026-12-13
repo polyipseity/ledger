@@ -51,6 +51,6 @@ Note for agents: when committing ledger transaction changes, follow the single-l
 
 ## Agent / automated commits
 
-Agents and automation (bots, assistants) MUST follow the same Conventional Commits rules as humans. In addition, before committing, agents MUST run the repository's formatting and validation steps with the bun scripts (`bun run format`, `bun run check`). A Python module that no bun script wraps runs as `uv run --locked -m scripts.<mod>` from the repository root.
+Agents and automation (bots, assistants) MUST follow the same Conventional Commits rules as humans. In addition, before committing, agents MUST run the repository's formatting and validation steps with the bun scripts (`bun run format`, `bun run check`). A Python module that no bun script wraps follows `AGENTS.md`'s invocation law.
 
 When an agent makes a normal (non-ledger) commit and a motivation or rationale is available, the agent SHOULD include that rationale in the commit body. Keep commit bodies concise and wrapped to a reasonable line length. For ledger transaction commits, the existing rule still applies: use the exact single-line `ledger(...)` header and do NOT include a commit body.

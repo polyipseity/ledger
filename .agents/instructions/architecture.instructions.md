@@ -62,7 +62,7 @@ preludes/
 
 ## Script discovery
 
-See `.agents/instructions/developer-workflows.instructions.md` for the canonical script usage policy. In short: `bun run <script>` from the repository root, or a Python module as `-m scripts.<mod>` from that same root, because the package imports relatively and any other working directory fails before it finds an include.
+See `.agents/instructions/developer-workflows.instructions.md` for the canonical script usage policy and `AGENTS.md` for the command table, the invocation law, and the exit codes.
 
 ## The agent layer
 

@@ -6,7 +6,7 @@ applyTo: ".agents/workspace/**"
 
 # Private workspace
 
-`.agents/workspace/` is the gitignored tree for everything a run must not commit: the originals it read, the transcriptions it took from them, the working notes it keeps, and the open questions. No tracked file may point into it.
+`.agents/workspace/` is the gitignored tree for everything a run must not commit: the originals it read, the transcriptions it took from them, the working notes it keeps, and the open questions. No tracked document may point into it.
 
 **Assume every document fact is private.** A receipt, a statement, a card history, a payee, an account number, or a name is confidential until the owner says otherwise, so a transcription belongs here rather than in a journal, a commit, a report, or a test fixture.
 
