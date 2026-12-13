@@ -8,7 +8,7 @@
 
 - `ledger/` — hledger journals, all reachable from `ledger/index.journal`. Transactions go in the monthly file `ledger/<year>/<year>-<month>/<name>.journal`, whose month is the transaction date. `self.journal` tracks liquid assets, `self.alternatives.journal` illiquid ones, and each stream includes its own prelude.
 - `preludes/` — the single source of account, commodity, payee, and tag definitions.
-- `scripts/` — Python utilities and `scripts/utils/`. Relative imports mean a module runs only as `-m scripts.<mod>` from the repository root.
+- `scripts/` — Python utilities and `scripts/utils/`; the invocation law below says how a module runs.
 - `.agents/skills/` — task playbooks; read the matching `SKILL.md` in full before starting.
 - `.agents/instructions/` — rule files, loaded by the paths each one targets; indexed below.
 - `.github/workflows/`, `prek.toml` — CI and git hooks. `bun install` provisions Python dependencies, the managed hledger binary, and the hooks.
@@ -19,24 +19,24 @@ Plans, specs, and design documents belong in session memory, not in a repository
 
 These names are the whole agent-facing surface, and every one runs from the repository root.
 
-| command                    | use when                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------- |
-| `bun run check`            | before every commit; the full gate (`check:journal`, `check:md`, `check:prettier`, `check:py`) |
-| `bun run format`           | after any edit, before `check` (`format:journal`, `format:md`, `format:prettier`, `format:py`) |
-| `bun run check:journal`    | journal edits only: strict hledger check, then a formatting check                              |
-| `bun run format:journal`   | journal edits only: strict check, then reflow                                                  |
-| `bun run check:md`         | markdown docs only                                                                             |
-| `bun run format:md`        | markdown docs only, with fixes                                                                 |
-| `bun run check:py`         | Python only: ruff lint, ruff format check, ty                                                  |
-| `bun run format:py`        | Python only: ruff fixes and format, then ty                                                    |
-| `bun run test`             | before pushing: pytest                                                                         |
+| command                    | use when                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `bun run check`            | before every commit; the static gate (`check:journal`, `check:md`, `check:prettier`, `check:py`), which is not the suite |
+| `bun run format`           | after any edit, before `check` (`format:journal`, `format:md`, `format:prettier`, `format:py`)                           |
+| `bun run check:journal`    | journal edits only: strict hledger check, then a formatting check                                                        |
+| `bun run format:journal`   | journal edits only: strict check, then reflow                                                                            |
+| `bun run check:md`         | markdown docs only                                                                                                       |
+| `bun run format:md`        | markdown docs only, with fixes                                                                                           |
+| `bun run check:py`         | Python only: ruff lint, ruff format check, ty                                                                            |
+| `bun run format:py`        | Python only: ruff fixes and format, then ty                                                                              |
+| `bun run test`             | before pushing: pytest                                                                                                   |
 
 The boundary tool is `scripts/clopen.py`, and it holds two commands. `close` is the owner's decision: `uv run --locked -m scripts.clopen close <YYYY-MM>` runs when the owner runs it, or when the owner dispatches an agent with a named range (`ledger-migrator`, which never chooses its own range). `verify` is a read-only diagnostic any agent may run, ordinary entry work included: `uv run --locked -m scripts.clopen verify` reports the boundary chain and is never a gate and never a green signal. The chain is red today by design: the repair waits on the owner fixing the transactions the defects sit in, so an agent that notices a boundary defect reports it and stops.
 
 ### Invocation law
 
 - `bun run <name>` from the repository root, always. It is the only invocation an agent uses, no other spelling of a command is a substitute, and a `bun run` name outside the table is not part of an agent workflow.
-- Python runs only as `-m scripts.<mod>` from the repository root. A check narrowed to particular files names them there by repository-relative path, `uv run --locked -m scripts.check ledger/<year>/<year>-<month>/self.journal`, because the bun check composes the checker and the formatter, so a file argument reaches the formatter while the checker still covers the whole ledger. The modules are imported relatively, so a run from another working directory reports `No module named 'scripts'`, and running a file by path instead of as a module fails with `attempted relative import with no known parent package`.
+- Python runs only as `-m scripts.<mod>` from the repository root. A check narrowed to particular files names them there by repository-relative path, `uv run --locked -m scripts.check ledger/<year>/<year>-<month>/self.journal`, because the bun check composes the checker and the formatter, so a file argument reaches the formatter while the checker still covers the whole ledger. The modules are imported relatively: a run from another working directory reports `No module named 'scripts'`, while running a file by path instead of as a module fails with `attempted relative import with no known parent package`.
 - The shell and batch files beside each Python module are conveniences for humans without bun or uv. They change directory themselves, so agents never call them.
 - Hooks come from `prek` (`prek.toml`): a commit-msg hook lints the message, pre-commit hooks format and type-check, and pre-push runs `bun run test`.
 
@@ -70,7 +70,7 @@ Each row is `.agents/instructions/<name>.instructions.md`.
 - `accounts` — the account taxonomy: what each declared account means, and where a new account belongs.
 - `alternatives-journal` — when a holding belongs in the illiquid stream instead of the main one.
 - `architecture` — journal hierarchy, includes, and file organization.
-- `dependencies` — the four tools an agent needs, and what to do when one is missing.
+- `dependencies` — the five tools an agent needs, and what to do when one is missing.
 - `developer-workflows` — script internals, tests, and hook invocation shapes.
 - `editing-guidelines` — ordering, the smallest safe edit, assertions, and the journal anti-patterns.
 - `git-commits` — commit types, message format, and the ledger transaction header.
@@ -104,6 +104,6 @@ Each row is `.agents/instructions/<name>.instructions.md`.
 
 - Conventional Commits; `.agents/instructions/git-commits.instructions.md` is the rule file, and the commit-msg hook enforces it.
 - A commit that changes transactions is a single line, `ledger(<journals>): add N / edit M transaction(s)`, with no body.
-- Run `bun run format`, then `bun run check` before committing; run `bun run test` before pushing, and the pre-push hook runs it too.
+- Run `bun run format`, then `bun run check` before committing, and `bun run test` before pushing.
 - Commit only when the owner asks; otherwise stop after validating.
 - Every commit is signed. A signing failure is reported, never bypassed: the run stops and says the key is unavailable. The ten most recent commits on the branch are accepted as history and are not rewritten.
