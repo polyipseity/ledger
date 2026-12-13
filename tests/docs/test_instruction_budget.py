@@ -44,6 +44,19 @@ def test_instruction_bytes_counts_agents_md_and_instructions(
     assert instruction_bytes(root) == 30
 
 
+def test_instruction_bytes_counts_a_nested_instruction_file(
+    tmp_path: PathLike[str],
+) -> None:
+    """A nested instruction file is measured, not only the ones at the top level."""
+    root = Path(tmp_path)
+    (root / ".agents" / "instructions" / "sub").mkdir(parents=True)
+    (root / "AGENTS.md").write_bytes(b"a" * 10)
+    (root / ".agents" / "instructions" / "sub" / "nested.instructions.md").write_bytes(
+        b"b" * 20
+    )
+    assert instruction_bytes(root) == 30
+
+
 def test_instruction_bytes_exceeds_the_ceiling_on_an_oversized_tree(
     tmp_path: PathLike[str],
 ) -> None:
