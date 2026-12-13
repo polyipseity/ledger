@@ -128,7 +128,7 @@ def test_the_document_scan_skips_the_private_workspace(
     root = Path(tmp_path)
     agents = root / ".agents"
     instruction = agents / "instructions" / "one.instructions.md"
-    note = agents / "workspace" / "sources" / "note.md"
+    note = agents / "workspace" / "note.md"
     instruction.parent.mkdir(parents=True)
     note.parent.mkdir(parents=True)
     (root / "AGENTS.md").write_text("# Agents\n", encoding="UTF-8")

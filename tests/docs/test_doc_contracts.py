@@ -107,9 +107,8 @@ _CELL_PUNCTUATION = "`*_()[],.;:'\""
 
 """The link prefixes exempt from path resolution.
 
-The runtime cache, the runtime output tree, and the gitignored private workspace
-are absent from a fresh checkout by design, so a document may name them without
-resolving.
+The runtime cache and the gitignored private workspace are absent from a fresh
+checkout by design, so a document may name them without resolving.
 """
 _PATH_EXEMPT_PREFIXES = (
     "#",
@@ -117,7 +116,6 @@ _PATH_EXEMPT_PREFIXES = (
     "https://",
     "mailto:",
     "scripts/utils/__pycache__/",
-    "sources/output/",
     ".agents/workspace/",
 )
 
@@ -797,13 +795,11 @@ def test_runtime_path_exemptions_do_not_exempt_tracked_paths(
     tmp_path: PathLike[str],
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """Let the two runtime paths pass while a missing tracked path still fails."""
+    """Let the runtime cache pass while a missing tracked path still fails."""
     monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", Path(tmp_path))
     document = Path(tmp_path) / "probe.md"
     document.write_text(
-        "`scripts/utils/__pycache__/cache.cache.json`\n"
-        "`sources/output/`\n"
-        "`definitely/missing/file.txt`\n"
+        "`scripts/utils/__pycache__/cache.cache.json`\n`definitely/missing/file.txt`\n"
     )
     violations = _path_violations(document)
     assert len(violations) == 1
@@ -817,12 +813,25 @@ def test_workspace_exemption_does_not_exempt_tracked_paths(
     """Let the gitignored workspace pass while a missing tracked path still fails."""
     monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", Path(tmp_path))
     document = Path(tmp_path) / "probe.md"
-    document.write_text(
-        "`.agents/workspace/sources/probe.md`\n`definitely/missing/file.txt`\n"
-    )
+    document.write_text("`.agents/workspace/probe.md`\n`definitely/missing/file.txt`\n")
     violations = _path_violations(document)
     assert len(violations) == 1
     assert "definitely/missing/file.txt" in violations[0]
+
+
+def test_no_document_names_the_retired_sources_tree() -> None:
+    """Assert no tracked document names the `sources/` tree the owner folded away.
+
+    The originals now live inside the gitignored workspace, which no document
+    may point into by name, so a document that still says `sources/` sends a
+    reader looking for a tree that is not there.
+    """
+    offenders = [
+        document.relative_to(REPO_ROOT).as_posix()
+        for document in _path_documents()
+        if "sources/" in document.read_text(encoding="UTF-8")
+    ]
+    assert not offenders, f"these documents name the retired sources tree: {offenders}"
 
 
 def test_ingest_tokens_name_skill_directories() -> None:
