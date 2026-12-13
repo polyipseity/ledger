@@ -45,7 +45,7 @@ CRITICAL: For these ledger transaction commits, DO NOT include a rationale or bo
   - bun run check:journal   # run hledger checks
   - bun run test            # run unit tests (the pre-push hook runs them too)
 
-- CI enforcement: GitHub Actions runs the commit-message lint, then `bun run test` and `bun run build`, which runs the full check gate.
+- CI enforcement: GitHub Actions runs the commit-message lint, then `bun run test` and `bun run build`, which runs the static gate before its own build step.
 
 Note for agents: when committing ledger transaction changes, follow the single-line `ledger(...)` header rule exactly and do NOT include a commit body — the commit must be parsable by automated tools.
 

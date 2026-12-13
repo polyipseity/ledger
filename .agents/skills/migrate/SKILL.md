@@ -24,7 +24,7 @@ A wrong closing invalidates the next opening, so the two are repaired together a
 1. `uv run --locked -m scripts.clopen close <YYYY-MM>`, naming the month that ended.
 2. `uv run --locked -m scripts.clopen verify`, which prints one `journal:month: kind: detail` line per defect and exits 1 while any stands.
 3. `bun run format:journal`, because the written block joins the journal's own text and the formatter sorts and reflows it.
-4. `bun run check`, the full gate, before reporting anything.
+4. `bun run check`, the static gate, before reporting anything.
 
 The tool computes the boundary with hledger's own `close` and writes the result back rather than printing it to the terminal, so no figure passes through a copy step.
 
