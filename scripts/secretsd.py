@@ -48,6 +48,9 @@ _UUID_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+"""Response text a reload failure earns, unless the caller names its own."""
+_REFRESH_FAILED = "refresh failed"
+
 
 class InvalidKey(ValueError):
     """A key that is not a UUID, refused before sops reads it as a path."""
@@ -148,7 +151,7 @@ def _refresh_or_refusal(
     runner: Callable[..., str],
     file: str,
     *,
-    error: str = "refresh failed",
+    error: str = _REFRESH_FAILED,
 ) -> Response | None:
     """Refresh the cached values, or return the refusal a failed decrypt earns.
 
@@ -179,7 +182,7 @@ def _refresh_if_stale(
     try:
         changed = os.stat(file).st_mtime_ns != state.mtime_ns
     except OSError:
-        return Response(ok=False, error="refresh failed")
+        return Response(ok=False, error=_REFRESH_FAILED)
     if not changed:
         return None
     return _refresh_or_refusal(state, runner, file)
@@ -226,7 +229,7 @@ def _dispatch(
                 ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
                 input=request.value,
             )
-        except CalledProcessError:
+        except (CalledProcessError, OSError):
             return Response(ok=False, error="write failed")
         refusal = _refresh_or_refusal(
             state, runner, file, error="write applied, refresh failed"
@@ -237,7 +240,7 @@ def _dispatch(
         return Response(ok=False, error="missing key")
     try:
         runner(["sops", "unset", file, f'["{request.key}"]'])
-    except CalledProcessError:
+    except (CalledProcessError, OSError):
         return Response(ok=False, error="write failed")
     refusal = _refresh_or_refusal(
         state, runner, file, error="write applied, refresh failed"

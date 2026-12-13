@@ -90,15 +90,22 @@ class FailingRunner:
 
     inner: Callable[..., str]
     failing: str | None
+    missing: bool
 
     def __init__(self, inner: Callable[..., str]) -> None:
         """Start passing every call through to ``inner``."""
         self.inner = inner
         self.failing = None
+        self.missing = False
 
     def __call__(self, args: list[str], input: str | None = None) -> str:
-        """Raise a sops refusal for the subcommand named by ``failing``, and pass the rest."""
+        """Refuse the subcommand named by ``failing``, as a crashed binary when missing.
+
+        ``missing`` raises ``FileNotFoundError``, which is what an absent sops does.
+        """
         if self.failing == args[1]:
+            if self.missing:
+                raise FileNotFoundError("sops")
             raise CalledProcessError(1, args, stderr="boom")
         return self.inner(args, input)
 
@@ -424,11 +431,17 @@ def test_a_write_that_does_not_land_reports_it_without_a_traceback(
 
     with running_daemon(monkeypatch, file, runner, clock) as daemon:
         writes = (
-            ("set", secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE)),
-            ("unset", secretsd.Request(op="unset", key=SECOND_KEY)),
+            ("set", secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE), False),
+            ("unset", secretsd.Request(op="unset", key=SECOND_KEY), False),
+            (
+                "set",
+                secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE),
+                True,
+            ),
         )
-        for subcommand, write in writes:
+        for subcommand, write, missing in writes:
             runner.failing = subcommand
+            runner.missing = missing
             refusal = daemon.request(write)
             assert refusal.ok is False, "a failed write must not report success"
             assert refusal.error == "write failed", "a failed write must name itself"
