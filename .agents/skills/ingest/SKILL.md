@@ -5,7 +5,7 @@ description: Ingest financial source material (receipt, invoice, email, statemen
 
 # ingest
 
-This skill takes one piece of outside material and settles what it becomes in the journal: which entries its claims match, which of four actions each claim takes, and what the run reports. It owns intake, matching, the action decision, the batching rule, and the verification gate. The accounting shape and the decision rules for one class of transaction belong to the twelve aspect skills beside it, reached through the routing table rather than restated here. Journal syntax is `../../instructions/transaction-format.instructions.md`'s, editing rules are `../../instructions/editing-guidelines.instructions.md`'s, and the command surface is `../../../AGENTS.md`'s.
+This skill takes one piece of outside material and settles what it becomes in the journal: which entries its claims match, which of four actions each claim takes, and what the run reports. It owns intake, matching, the action decision, the batching rule, and the validation gate. The accounting shape and the decision rules for one class of transaction belong to the fourteen aspect skills beside it, reached through the routing table rather than restated here. Journal syntax is `../../instructions/transaction-format.instructions.md`'s, editing rules are `../../instructions/editing-guidelines.instructions.md`'s, and the command surface is `../../../AGENTS.md`'s.
 
 ## Inputs and claims
 
@@ -35,6 +35,12 @@ Four actions, decided per claim, each with the test that selects it:
 
 The run is idempotent by construction: a second pass over the same source reports zero add and zero update rows, and a claim that asks for an action it already took means the first pass's entry cannot be identified, which is a defect rather than a row to skip.
 
+## Later documents
+
+A later source corrects, completes, or contradicts an entry an earlier source produced, and the entry is edited rather than duplicated. The more specific source wins a field: a statement wins the posted amount and the settlement date, a receipt wins the items and the printed venue, and a confirmation wins the time.
+
+Two equally specific sources that disagree stop the row, and so does a difference that moves a month boundary. Each applied correction is an `update` in the report with the value before and after, and the superseded value is kept in the workspace so the owner can see what changed and why.
+
 ## Matching procedure
 
 1. Take the candidates from the managed binary, scoped to the claim's own day: `node_modules/.bin/hledger print -f ledger/index.journal -O json 'date:<YYYY-MM-DD>'`. When the journal will not parse, fall back to `rg -n -e '<YYYY-MM-DD>' -e '<printed amount>'` over the month's file, and hand the parse failure to `../fix-journals/SKILL.md`.
@@ -52,21 +58,33 @@ The run is idempotent by construction: a second pass over the same source report
 | a loan, an IOU, a shared bill, or a settlement | `../ingest-lending/SKILL.md` |
 | a second commodity, an exchange, or a points redemption | `../ingest-currency/SKILL.md` |
 | a platform sale, fee, refund, or payout | `../ingest-platform/SKILL.md` |
+| a salary, a wage, a refund, a chargeback, or interest | `../ingest-income/SKILL.md` |
 | a CSV, an email, an export, or a run that repeats monthly | `../ingest-import/SKILL.md` |
 | a bank or wallet statement row | `../ingest-statement/SKILL.md` |
 | Octopus card history | `../ingest-octopus/SKILL.md` |
+| a move between the owner's own accounts, or a card payment | `../ingest-transfer/SKILL.md` |
 | an unknown merchant name, an alias, or a UUID question | `../ingest-payee/SKILL.md` |
 | a tag, a comment key, or a posting's shape | `../ingest-tags/SKILL.md` |
 | a photo, PDF, screenshot, or the OCR text taken from one | `../ingest-attachments/SKILL.md` |
 | an existing entry to delete | `../ingest-remove/SKILL.md` |
 
-Read this file, then exactly the aspects the route names — a photographed receipt routes twice, `../ingest-attachments/SKILL.md` for the page and `../ingest-food/SKILL.md` for its lines, and a wallet statement row routes twice as well, `../ingest-statement/SKILL.md` for the credit and `../ingest-octopus/SKILL.md` for the card leg — and never all twelve. A rule that holds for one class of transaction belongs in that aspect, not here.
+Read this file, then exactly the aspects the route names — a photographed receipt routes twice, `../ingest-attachments/SKILL.md` for the page and `../ingest-food/SKILL.md` for its lines, and a wallet statement row routes twice as well, `../ingest-statement/SKILL.md` for the credit and `../ingest-octopus/SKILL.md` for the card leg — and never every aspect at once. A rule that holds for one class of transaction belongs in that aspect, not here.
+
+## A source no aspect covers
+
+A document whose class no row names is not written from improvisation. Take the accounting shape from the closest aspect, then stop and ask the owner to name the class, because a rule invented once is a rule every later run repeats. The row is `stopped` in the report, and the question joins the workspace's open list with the source it came from.
+
+The shape decides, not the file type. A PDF invoice and a photographed invoice are one class, and a statement page and a statement export are one class.
 
 ## Batching and delegation
 
 One to three claims are written here directly, one at a time, each settled before the next is read. Four or more are one `ledger-entry-writer` child per claim: each returns a formatted block plus its status, and this session merges the blocks, sorts them into the target journal's chronological order, and runs the single verification pass below. In this mode a child never edits a journal, because the merge and the ordering are what the batch has to get right once.
 
-## Verification gate
+## Workspace
+
+`.agents/workspace/` holds what a run learns and cannot keep in a journal: each source's transcription, the open questions, and the run's status. [`../../instructions/workspace.instructions.md`](../../instructions/workspace.instructions.md) governs it, and a fact that has to survive a machine change never goes there.
+
+## Validation gate
 
 `bun run check:journal` over the ledger, then `bun run format:journal`, then `bun run check` once per batch. Never `bun run format` mid-batch, because it reaches files the batch never touched.
 

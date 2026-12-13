@@ -42,7 +42,7 @@ The boundary tool is `scripts/clopen.py`, and it holds two commands. `close` is 
 
 ## Skills
 
-Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, and treat its stop-and-ask list as binding rather than guessing. `ingest` routes to the twelve `ingest-*` aspects, one per class of transaction.
+Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, and treat its stop-and-ask list as binding rather than guessing. `ingest` routes to the fourteen `ingest-*` aspects, one per class of transaction.
 
 - `add-payee` — register a payee, or its confidential UUID, in the prelude in strict lexicographic order.
 - `fix-journals` — turn one failing journal check into the smallest edit that makes it pass.

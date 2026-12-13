@@ -22,6 +22,7 @@ Below the table:
 - **An unmatched row stays in the table** with its reason: no candidate at all, several candidates that the amount, the payee, and the time do not separate, or a row held for a question below. It is never dropped to make the table look finished.
 - **A removal is quoted as `../ingest-remove/SKILL.md` requires**, because the report is what lets the owner put the entry back.
 - **Every question is a bullet under the table**, naming the source row it holds; nothing is deferred without one.
+- **The table records one run, never a tracker.** What that run has finished and what it still owes lives in the workspace's status file, so the table closes the run rather than carrying its state into the next one.
 
 ## Confidentiality
 

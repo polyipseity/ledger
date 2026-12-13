@@ -580,8 +580,8 @@ def test_skill_frontmatter_and_budget() -> None:
 def test_aspect_skills_run_the_five_sections_in_order() -> None:
     """Assert each aspect and `add-payee` runs its sections as the skeleton rule states.
 
-    `skill-authoring` fixes the order for the twelve aspects and for `add-payee`,
-    which puts its questions before its example, so thirteen skills are asserted;
+    `skill-authoring` fixes the order for the fourteen aspects and for `add-payee`,
+    which puts its questions before its example, so fifteen skills are asserted;
     `ingest`, `fix-journals`, and `migrate` are task-shaped and take the sections
     their job needs, and a rule a test can assert must not live only in prose.
     """
