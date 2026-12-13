@@ -20,6 +20,7 @@ from types import TracebackType
 from typing import Self, cast
 
 import pytest
+from pydantic import ValidationError
 
 from scripts import secretsd
 
@@ -268,6 +269,7 @@ def test_get_succeeds_until_idle_boundary_then_all_ops_are_locked(
             assert response.ok is False, "expired operation must not succeed"
             assert response.error == "locked", "expired operation must report locked"
             assert response.data is None, "expired operation must return no data"
+        assert daemon.path.is_socket(), "expiry must not remove the socket file"
 
 
 def test_hard_cap_locks_recent_activity(
@@ -473,3 +475,73 @@ def test_fresh_socket_is_created_private(
         assert daemon.path.is_socket(), "daemon should create a unix socket file"
         socket_mode = S_IMODE(daemon.path.stat().st_mode)
         assert socket_mode == 0o600, "socket mode should be 0600"
+
+
+def test_a_request_key_must_be_a_uuid() -> None:
+    """A key that could reshape the sops path is rejected before it is used."""
+
+    with pytest.raises(ValidationError):
+        secretsd.Request(op="set", key='x"] ')
+
+
+def test_a_stale_socket_does_not_block_the_next_start(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A socket left by a killed daemon is replaced, not fatal."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        path = Path(socket_dir) / "s.sock"
+        stale = socket(AF_UNIX, SOCK_STREAM)
+        stale.bind(fspath(path))
+        stale.close()
+        assert path.is_socket(), "the fixture must leave a socket behind"
+        daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+        try:
+            status = daemon.request(secretsd.Request(op="status"))
+            assert status.ok is True, "a stale socket must not block the daemon"
+            assert daemon.path.is_socket(), "the stale socket must be replaced"
+        finally:
+            daemon.close()
+
+
+def test_a_file_at_the_socket_path_is_refused(tmp_path: PathLike[str]) -> None:
+    """A file parked at the socket path is reported, never destroyed."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        path = Path(socket_dir) / "s.sock"
+        path.write_text("parked")
+        with pytest.raises(OSError, match="is not a socket"):
+            secretsd.serve(path=path, file=file, runner=runner, clock=clock)
+        assert path.read_text() == "parked", "the parked file must survive"
+
+
+def test_a_silent_client_cannot_stall_the_daemon(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A connection that sends no request line is closed on its deadline."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    monkeypatch.setattr(secretsd, "READ_TIMEOUT", 0.2)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        with socket(AF_UNIX, SOCK_STREAM) as silent:
+            silent.connect(fspath(daemon.path))
+            silent.settimeout(2.0)
+            assert silent.recv(1) == b"", (
+                "a silent client must be closed on its deadline"
+            )
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must serve once the silent client is gone"

@@ -158,6 +158,7 @@ def get_main(
     out: TextIO | None = None,
 ) -> int:
     """Print the one value the daemon holds for an exact key."""
+    key = secretsd.require_key(key)
     return _send(secretsd.Request(op="get", key=key), path=path, out=out)
 
 
@@ -181,6 +182,7 @@ def set_main(
     out: TextIO | None = None,
 ) -> int:
     """Set one value, read from stdin rather than from argv."""
+    key = secretsd.require_key(key)
     source = sys.stdin if stdin is None else stdin
     value = source.readline().rstrip("\n")
     return _send(secretsd.Request(op="set", key=key, value=value), path=path, out=out)
@@ -193,6 +195,7 @@ def unset_main(
     out: TextIO | None = None,
 ) -> int:
     """Remove one key through the daemon."""
+    key = secretsd.require_key(key)
     return _send(secretsd.Request(op="unset", key=key), path=path, out=out)
 
 
@@ -204,13 +207,19 @@ def status_main(*, path: PathLike[str] | None = None, out: TextIO | None = None)
 def daemon_main(
     *,
     path: PathLike[str] | None = None,
-    file: PathLike[str] = MAPPING_FILE,
+    file: PathLike[str] | None = None,
     runner: Callable[..., str] = _run_sops,
     clock: Callable[[], float] = monotonic,
 ) -> int:
     """Serve the owner-started daemon until it is stopped."""
     address = secretsd.socket_path() if path is None else path
-    secretsd.serve(path=address, file=file, runner=runner, clock=clock)
+    source = MAPPING_FILE if file is None else file
+    try:
+        secretsd.serve(path=address, file=source, runner=runner, clock=clock)
+    except (OSError, ValueError) as exc:
+        print(PAUSE_LINE)
+        _print_error(str(exc))
+        return 3
     return 0
 
 
@@ -243,6 +252,15 @@ def main(argv: Sequence[str]) -> int:
         args: Namespace = parser().parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
+    try:
+        return _dispatch(args)
+    except ValueError as exc:
+        _print_error(str(exc))
+        return 1
+
+
+def _dispatch(args: Namespace) -> int:
+    """Run the subcommand named by ``args`` and return its exit code."""
     command = args.command
     if command == "list":
         return list_main()

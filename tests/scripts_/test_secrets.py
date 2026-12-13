@@ -329,3 +329,48 @@ def test_main_dispatches_list_and_rejects_unknown_command(
 def test_migrate_command_is_retired() -> None:
     """The one-off migration is documented for the owner, not exposed as a command."""
     assert secrets.main(["migrate", "source.yml"]) == 2
+
+
+def test_a_malformed_mapping_exits_three_with_the_pause_line(
+    tmp_path: PathLike[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unreadable mapping is an IO failure, not a traceback."""
+    bad = Path(tmp_path) / "mappings.yml"
+    bad.write_text("not: [valid", encoding="utf-8")
+
+    def broken(args: list[str], input: str | None = None) -> str:
+        """Return the document the daemon cannot read as string pairs."""
+        return bad.read_text(encoding="utf-8")
+
+    assert secrets.daemon_main(file=bad, runner=broken) == 3
+    captured = capsys.readouterr()
+    assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    assert captured.err.startswith("error: ")
+
+
+def test_a_non_uuid_key_is_reported_without_a_traceback(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A key that is not a UUID is an error line, not a pydantic traceback."""
+    assert secrets.main(["get", "not-a-uuid"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "error: key 'not-a-uuid' is not a UUID\n"
+
+
+def test_daemon_main_reads_the_default_mapping_when_it_runs(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A moved module constant reaches serve, so the default is read at call time."""
+    calls: list[dict[str, object]] = []
+
+    def serve(**kwargs: object) -> None:
+        """Record the arguments passed to the daemon."""
+        calls.append(kwargs)
+
+    moved = Path(tmp_path) / "moved.yml"
+    monkeypatch.setattr(secrets, "MAPPING_FILE", moved)
+    monkeypatch.setattr(secrets.secretsd, "serve", serve)
+
+    assert secrets.daemon_main() == 0
+    assert calls[0]["file"] == moved, "the default mapping must be read at call time"

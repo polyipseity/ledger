@@ -6,16 +6,18 @@ over a private unix socket and never receive the identity or the whole file.
 """
 
 import os
+import re
 import socketserver
 from collections.abc import Callable
 from dataclasses import dataclass
 from os import PathLike, fspath
 from pathlib import Path
 from socketserver import BaseRequestHandler
+from stat import S_ISSOCK
 from types import TracebackType
 from typing import Literal, Protocol, Self, cast, override
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, TypeAdapter, field_validator
 
 from .utils.secret_index import near_matches
 
@@ -23,9 +25,30 @@ from .utils.secret_index import near_matches
 __all__ = (
     "Request",
     "Response",
+    "require_key",
     "serve",
     "socket_path",
 )
+
+"""Seconds a connection has to deliver its request line before it is closed."""
+READ_TIMEOUT = 5.0
+
+"""The only key shape a request may carry, because sops reads it as a path."""
+_UUID_PATTERN = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
+
+
+def require_key(key: str) -> str:
+    """Return ``key`` when it is a UUID, because sops reads it as a path.
+
+    Raises:
+        ValueError: When ``key`` is not a UUID.
+    """
+    if _UUID_PATTERN.fullmatch(key) is None:
+        raise ValueError(f"key {key!r} is not a UUID")
+    return key
 
 
 class Request(BaseModel):
@@ -34,6 +57,14 @@ class Request(BaseModel):
     op: Literal["get", "reverse", "reverse_near", "set", "unset", "status"]
     key: str | None = None
     value: str | None = None
+
+    @field_validator("key")
+    @classmethod
+    def _key_is_a_uuid(cls, value: str | None) -> str | None:
+        """Reject a key that is not a UUID, which the sops path interpolates."""
+        if value is None:
+            return None
+        return require_key(value)
 
 
 class Response(BaseModel):
@@ -156,6 +187,21 @@ def _dispatch(
     return Response(ok=True)
 
 
+def _remove_stale_socket(path: Path) -> None:
+    """Remove a socket file left by a dead daemon, refusing to destroy anything else.
+
+    Raises:
+        OSError: When ``path`` holds an entry that is not a socket.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return
+    if not S_ISSOCK(mode):
+        raise OSError(f"{path} exists and is not a socket")
+    path.unlink()
+
+
 def serve(
     path: PathLike[str],
     *,
@@ -167,7 +213,7 @@ def serve(
 ) -> None:
     """Decrypt once, then serve bounded reads and owner-mediated writes."""
     file_name = fspath(file)
-    socket_name = fspath(path)
+    socket_file = Path(fspath(path))
     started = clock()
     state = _State(
         values=_decrypt(runner, file_name),
@@ -175,6 +221,7 @@ def serve(
         started=started,
         touched=started,
     )
+    _remove_stale_socket(socket_file)
 
     class Handler(BaseRequestHandler):
         """Read one JSON line and write one JSON line for each connection."""
@@ -182,8 +229,12 @@ def serve(
         @override
         def handle(self) -> None:
             """Validate the request, apply the timeout rules, and respond."""
+            self.request.settimeout(READ_TIMEOUT)
             stream = self.request.makefile("rb")
-            line = stream.readline()
+            try:
+                line = stream.readline()
+            finally:
+                stream.close()
             request = Request.model_validate_json(line.decode("utf-8"))
             now = clock()
             if (
@@ -201,6 +252,6 @@ def serve(
                 response = _dispatch(request, state, runner, file_name)
             self.request.sendall((response.model_dump_json() + "\n").encode("utf-8"))
 
-    with _UnixStreamServer(socket_name, Handler) as server:
-        os.chmod(socket_name, 0o600)
+    with _UnixStreamServer(fspath(socket_file), Handler) as server:
+        os.chmod(socket_file, 0o600)
         server.serve_forever()
