@@ -348,7 +348,10 @@ def _resolves(document: Path, token: str) -> bool:
     and a path quoted the way a reader would type it both count. A target that
     begins with parent-directory segments is also tried with those stripped,
     because a document may quote a path the way a journal three levels down
-    would spell it.
+    would spell it. Stripping makes the check blind to depth: a pointer with
+    the wrong number of parent segments still resolves when its tail exists at
+    the repository root, so this proves the tail names a file, not that the
+    pointer is spelled with the right depth.
     """
     target = token.partition("::")[0].partition("#")[0]
     if not target:
@@ -1014,3 +1017,25 @@ def test_a_parent_segment_names_a_path() -> None:
     assert _span_names_a_path("./examples.md")
     assert not _span_names_a_path("..")
     assert not _span_names_a_path("../")
+
+
+def test_a_missing_parent_pointer_is_reported(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """An admitted `../` span is resolved, so one naming nothing is reported.
+
+    The classifier test pins only that a parent segment is admitted. This pins
+    the half after it: the probe document sits one level below the patched
+    repository root and names a tree that holds no `nowhere/`, so the span can
+    only pass if the guard resolves it, and the guard has to report the file
+    and the span it names.
+    """
+    root = Path(tmp_path)
+    monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", root)
+    document = root / "skill" / "probe.md"
+    document.parent.mkdir()
+    document.write_text("`../nowhere/missing.md`\n", encoding="UTF-8")
+    assert _path_violations(document) == [
+        "skill/probe.md: `../nowhere/missing.md` names no path"
+    ]
