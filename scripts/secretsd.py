@@ -15,6 +15,7 @@ from os import PathLike, fspath
 from pathlib import Path
 from socketserver import BaseRequestHandler
 from stat import S_ISSOCK
+from subprocess import CalledProcessError
 from types import TracebackType
 from typing import Literal, Protocol, Self, cast, override
 
@@ -142,11 +143,23 @@ def _decrypt(runner: Callable[..., str], file: str) -> dict[str, str]:
     return TypeAdapter(dict[str, str]).validate_json(text)
 
 
-def _refresh(state: _State, runner: Callable[..., str], file: str) -> None:
-    """Replace the in-memory mapping with a fresh decrypt of ``file``."""
+def _refresh_or_refusal(
+    state: _State, runner: Callable[..., str], file: str
+) -> Response | None:
+    """Refresh the cached values, or return the refusal a failed decrypt earns.
+
+    Nothing in ``state`` changes until the decrypt and the stat both succeed, so a
+    refusal leaves the previous values in place and the next request retries.
+    """
+    try:
+        fresh = _decrypt(runner, file)
+        mtime_ns = os.stat(file).st_mtime_ns
+    except CalledProcessError:
+        return Response(ok=False, error="refresh failed")
     state.values.clear()
-    state.values.update(_decrypt(runner, file))
-    state.mtime_ns = os.stat(file).st_mtime_ns
+    state.values.update(fresh)
+    state.mtime_ns = mtime_ns
+    return None
 
 
 def _dispatch(
@@ -189,14 +202,14 @@ def _dispatch(
             ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
             input=request.value,
         )
-        _refresh(state, runner, file)
-        return Response(ok=True)
+        refusal = _refresh_or_refusal(state, runner, file)
+        return Response(ok=True) if refusal is None else refusal
 
     if request.key is None:
         return Response(ok=False, error="missing key")
     runner(["sops", "unset", file, f'["{request.key}"]'])
-    _refresh(state, runner, file)
-    return Response(ok=True)
+    refusal = _refresh_or_refusal(state, runner, file)
+    return Response(ok=True) if refusal is None else refusal
 
 
 def _daemon_is_serving(path: Path) -> bool:
@@ -284,9 +297,13 @@ def serve(
                     response = Response(ok=False, error="locked")
                 else:
                     state.touched = now
+                    refusal: Response | None = None
                     if os.stat(file_name).st_mtime_ns != state.mtime_ns:
-                        _refresh(state, runner, file_name)
-                    response = _dispatch(request, state, runner, file_name)
+                        refusal = _refresh_or_refusal(state, runner, file_name)
+                    if refusal is None:
+                        response = _dispatch(request, state, runner, file_name)
+                    else:
+                        response = refusal
             self.request.sendall((response.model_dump_json() + "\n").encode("utf-8"))
 
     with _UnixStreamServer(fspath(socket_file), Handler) as server:

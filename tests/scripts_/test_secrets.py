@@ -13,6 +13,7 @@ from json import dumps
 from os import PathLike, fspath
 from pathlib import Path
 from socket import SOCK_STREAM, socket
+from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory, gettempdir
 from threading import Thread
 from typing import cast
@@ -371,6 +372,25 @@ def test_a_malformed_mapping_exits_three_with_the_pause_line(
     captured = capsys.readouterr()
     assert captured.out == f"{secrets.PAUSE_LINE}\n"
     assert captured.err.startswith("error: ")
+
+
+def test_a_mapping_that_cannot_be_decrypted_exits_three(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A sops refusal at daemon start is an IO failure, not a traceback."""
+
+    def failing(args: list[str], input: str | None = None) -> str:
+        """Raise what sops reports when it cannot decrypt the mapping."""
+        raise CalledProcessError(1, args, stderr="boom")
+
+    monkeypatch.setattr(secrets, "_run_sops", failing)
+    assert secrets.daemon_main(file=FIXTURE, path=Path(tmp_path) / "s.sock") == 3
+    captured = capsys.readouterr()
+    assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    assert captured.err.startswith("error: "), "the failure must print one error line"
+    assert captured.err.count("\n") == 1, "a traceback would print more"
 
 
 def test_a_non_uuid_key_is_reported_without_a_traceback(

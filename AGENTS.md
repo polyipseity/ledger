@@ -91,7 +91,7 @@ Each row is `.agents/instructions/<name>.instructions.md`.
 - No legacy cache compatibility branches; a format upgrade replaces the old one.
 - Async tests are `async def` with `@pytest.mark.anyio`; no event-loop runner such as `asyncio.run`.
 - A script exposes `main(argv)`, a `__main__()` wrapper, and the `if __name__ == "__main__"` guard, with `runnify` for async entry points.
-- Exit codes: `0` success, `1` error, `2` usage, `3` file or IO failure.
+- Exit codes: `0` success, `1` error, `2` usage, `3` file or IO failure, `4` a locked value store.
 - Tests mirror the source tree, one file per source file, under `tests/`; new behaviour gets a test in the same change.
 
 ## Journal invariants
@@ -106,3 +106,4 @@ Each row is `.agents/instructions/<name>.instructions.md`.
 - A commit that changes transactions is a single line, `ledger(<journals>): add N / edit M transaction(s)`, with no body.
 - Run `bun run format`, then `bun run check` before committing; run `bun run test` before pushing, and the pre-push hook runs it too.
 - Commit only when the owner asks; otherwise stop after validating.
+- Every commit is signed. A signing failure is reported, never bypassed: the run stops and says the key is unavailable. Unsigned commits older than ten commits are accepted as history and are not rewritten.

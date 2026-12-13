@@ -5,8 +5,9 @@ Keys are readable without any identity because SOPS leaves YAML keys in
 plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
 call ``sops``. Value-dependent commands speak one JSON line at a time to the
 owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
-identity themselves. A missing socket exits 3 and a locked daemon exits 4.
-Both print the same pause line, which tells the agent to wait for the owner.
+identity themselves. A missing socket exits 3, and so does a mapping that cannot
+be read or parsed; a locked daemon exits 4. The socket and lock cases print the
+same pause line, which tells the agent to wait for the owner.
 """
 
 import re
@@ -17,7 +18,7 @@ from collections.abc import Callable, Sequence
 from os import PathLike, fspath
 from pathlib import Path
 from socket import SOCK_STREAM, socket
-from subprocess import run
+from subprocess import CalledProcessError, run
 from time import monotonic
 from typing import TextIO, cast
 
@@ -212,15 +213,16 @@ def daemon_main(
     *,
     path: PathLike[str] | None = None,
     file: PathLike[str] | None = None,
-    runner: Callable[..., str] = _run_sops,
+    runner: Callable[..., str] | None = None,
     clock: Callable[[], float] = monotonic,
 ) -> int:
     """Serve the owner-started daemon until it is stopped."""
     address = secretsd.socket_path() if path is None else path
     source = MAPPING_FILE if file is None else file
+    sops_runner = _run_sops if runner is None else runner
     try:
-        secretsd.serve(path=address, file=source, runner=runner, clock=clock)
-    except (OSError, ValueError) as exc:
+        secretsd.serve(path=address, file=source, runner=sops_runner, clock=clock)
+    except (OSError, ValueError, CalledProcessError) as exc:
         print(PAUSE_LINE)
         _print_error(str(exc))
         return 3

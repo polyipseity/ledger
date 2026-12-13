@@ -13,6 +13,7 @@ from pathlib import Path
 from socket import SOCK_STREAM, socket
 from socketserver import BaseRequestHandler
 from stat import S_IMODE
+from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory, gettempdir
 from threading import Thread
 from time import monotonic, sleep
@@ -82,6 +83,24 @@ class RecordingRunner:
         elif args[1] == "unset":
             del self.document[args[3][2:-2]]
         return dumps(self.document, sort_keys=True)
+
+
+class FailingRunner:
+    """Wrap a runner and refuse a call the way sops does while switched on."""
+
+    inner: Callable[..., str]
+    failing: bool
+
+    def __init__(self, inner: Callable[..., str]) -> None:
+        """Start passing every call through to ``inner``."""
+        self.inner = inner
+        self.failing = False
+
+    def __call__(self, args: list[str], input: str | None = None) -> str:
+        """Raise a sops refusal while ``failing`` is set, and pass through otherwise."""
+        if self.failing:
+            raise CalledProcessError(1, args, stderr="boom")
+        return self.inner(args, input)
 
 
 class DaemonHarness:
@@ -321,6 +340,47 @@ def test_changed_mtime_refreshes_once_before_next_read(
             "json",
             fspath(file),
         ], "refresh should use the same decrypt invocation"
+
+
+def test_a_failed_refresh_answers_once_and_keeps_the_cached_values(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A sops refusal during refresh is one error response, not a dead daemon."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    inner = RecordingRunner({FIRST_KEY: FIRST_VALUE})
+    runner = FailingRunner(inner)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        first = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert first.data == FIRST_VALUE, "the first read should be served"
+        assert len(inner.calls) == 1, "startup should decrypt exactly once"
+
+        runner.failing = True
+        utime(file, ns=(BASE_MTIME + 1, BASE_MTIME + 1))
+        refusal = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert refusal.ok is False, "a failed refresh must not report success"
+        assert refusal.error == "refresh failed", "a failed refresh must name itself"
+        assert refusal.data is None, "a failed refresh must return no value"
+        assert capsys.readouterr().err == "", (
+            "a failed refresh must not print a traceback"
+        )
+
+        utime(file, ns=(BASE_MTIME, BASE_MTIME))
+        cached = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert cached.ok is True, "the cached values must survive the failure"
+        assert cached.data == FIRST_VALUE, "the failed refresh must not clear them"
+
+        runner.failing = False
+        inner.document[FIRST_KEY] = NEW_VALUE
+        utime(file, ns=(BASE_MTIME + 2, BASE_MTIME + 2))
+        recovered = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert recovered.ok is True, "the daemon must still answer after a failure"
+        assert recovered.data == NEW_VALUE, "the retry must decrypt the changed file"
 
 
 def test_set_writes_with_stdin_then_refreshes(
