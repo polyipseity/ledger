@@ -11,15 +11,16 @@ statement-window guard stops at its first failure instead.
 
 Nearly every contract reads a structure and never searches prose. Four read
 prose instead, because a structure cannot show that a name is gone or that a
-passage still says what it no longer means: the retirement guard, the gate-name
-guard, the agent-layer inventory guard, and the statement-window guard. ``package.json`` goes through `json`, frontmatter and
-the payee data files through `pydantic_yaml`, the budget table through the
-fenced block that carries it, headings and table rows through the lines that
-state them, prelude payees through the directive each line spells, and the
-assets a ``SKILL.md`` routes and the paths a document names through the link
-targets and inline-code spans it quotes. A formatting change moves none of
-those, so a green run states that the structure holds rather than that some
-phrase survived a search.
+passage still says what it no longer says: the retirement guard, the gate-name
+guard, the agent-layer inventory guard, and the statement-window guard.
+``package.json`` goes through `json`, frontmatter and the payee data files
+through `pydantic_yaml`, the budget table through the fenced block that
+carries it, headings and table rows through the lines that state them, prelude
+payees through the directive each line spells, and the assets a ``SKILL.md``
+routes and the paths a document names through the link targets and
+inline-code spans it quotes. A formatting change moves none of those, so a
+green run states that the structure holds rather than that some phrase
+survived a search.
 """
 
 import json
@@ -77,8 +78,8 @@ RETIRED_COMMANDS = ("clopen", "verify:migration", "clopen_verify")
 """The retired names that would be a `package.json` script rather than a module."""
 RETIRED_SCRIPTS = ("clopen", "verify:migration")
 
-"""The names the closing gate carried before it settled on `validation`."""
-_RETIRED_GATE_NAMES = ("verification pass", "Verification and report")
+"""The gate spellings no document may keep; the closing section is `validation`."""
+_RETIRED_GATE = re.compile(r"verification\s+(?:pass|gate|and report)", re.IGNORECASE)
 
 """The frontmatter keys that make a file an agent definition."""
 _AGENT_KEYS = ("model", "tools")
@@ -165,11 +166,6 @@ def _relative(path: Path) -> str:
 def _report(document: Path, detail: str) -> str:
     """Name one violation by the file it is in and the defect it is."""
     return f"{_relative(document)}: {detail}"
-
-
-def _retired_gate_names(text: str) -> list[str]:
-    """Return every retired gate name ``text`` still carries."""
-    return [name for name in _RETIRED_GATE_NAMES if name in text]
 
 
 def _check(rule: str, violations: list[str]) -> None:
@@ -964,28 +960,43 @@ def test_examples_bank_headers_keep_the_formatter_order() -> None:
 
 
 def test_the_agent_layer_names_every_directory_it_counts() -> None:
-    """Assert the inventory names `prompts/` and claims no smaller count.
+    """Assert the inventory names every directory under `.agents/`.
 
-    Five directories exist under `.agents/`; the inventory said four and
-    omitted the tracked prompt workflows, so a reader learned a tree that is
-    not on disk. The count and the members must agree.
+    The count and the backticked members must agree with the tree, so a sixth
+    directory or a swapped member fails. The gitignored `workspace/` is absent
+    from a fresh checkout, so it may be named without being on disk.
     """
     architecture = _read(AGENTS_DIR / "instructions" / "architecture.instructions.md")
+    paragraph = next(
+        block
+        for block in architecture.split("\n\n")
+        if "directories under `.agents/`" in block
+    )
+    named = {
+        span[:-1]
+        for span in _CODE_SPAN.findall(paragraph)
+        if re.fullmatch(r"[a-z][a-z0-9-]*/", span)
+    }
+    present = {entry.name for entry in AGENTS_DIR.iterdir() if entry.is_dir()}
     assert "Five directories under `.agents/`" in architecture
-    assert "`prompts/`" in architecture
     assert "Four directories under `.agents/`" not in architecture
+    assert len(named) == 5, f"the inventory names {len(named)} directories"
+    assert present <= named, f"the inventory omits {sorted(present - named)}"
+    assert named - present <= {"workspace"}, (
+        f"the inventory names absent directories: {sorted(named - present)}"
+    )
 
 
 def test_no_document_calls_the_gate_a_verification_pass() -> None:
     """Assert the gate keeps one name across the agent layer.
 
     The `ingest` skill calls its closing section `## Validation gate`, and every
-    aspect defers to "the validation gate"; a role file and a skill heading that
-    still say "verification" send a reader to a heading that is not there.
+    aspect defers to that name; a heading or a rule that calls it a verification
+    pass, gate, or report sends a reader to a section that is not there.
     """
     offenders = [
-        _report(document, f"still says `{name}`")
+        _relative(document)
         for document in _path_documents()
-        for name in _retired_gate_names(_read(document))
+        if _RETIRED_GATE.search(_read(document))
     ]
     assert not offenders, f"these documents keep the old gate name: {offenders}"

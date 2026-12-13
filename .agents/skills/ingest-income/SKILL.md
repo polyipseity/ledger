@@ -1,6 +1,6 @@
 ---
 name: ingest-income
-description: Use when money comes to the owner — a salary, a wage, a freelance or tutoring payment, a scholarship, interest, a refund, or a chargeback — and the entry has to say which side of the ledger it belongs on.
+description: Use when money comes to the owner, whether a salary, wage, freelance or tutoring payment, scholarship, interest, refund, or chargeback, and the entry has to say which side of the ledger it belongs on.
 ---
 
 # ingest-income
