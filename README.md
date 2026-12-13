@@ -2,7 +2,7 @@
 
 A personal double-entry ledger in [hledger](https://hledger.org) plain text: journals under `ledger/`, shared account and payee definitions under `preludes/`, and Python tooling under `scripts/` driven by a small Bun task surface.
 
-This repository is licensed under the terms in `LICENSE.txt`.
+This repository is licensed under the terms in [LICENSE.txt](LICENSE.txt).
 
 ## Prerequisites
 
@@ -28,7 +28,7 @@ The shell and batch files beside each Python module (`scripts/check.sh`, `script
 
 The hooks do overlapping work — a pre-commit pass formats and type-checks, a pre-push pass runs the suite — so a clean `bun run format` and `bun run check` keep a commit quiet, and `bun run test` keeps a push quiet.
 
-CI (`.github/workflows/ci.yml`) runs `bun install --frozen-lockfile --ignore-scripts` and `uv sync --locked`, so the `prepare` script that installs the hooks does not run there, and it installs the hledger binary in its own step before `bun run test` and the chained `check`.
+CI (`.github/workflows/ci.yml`) runs `bun install --frozen-lockfile --ignore-scripts` and `uv sync --locked`, so the `prepare` script that installs the hooks does not run there, and it installs the hledger binary in its own step before `bun run test` and the `bun run check` that `bun run build` chains.
 
 One pytest case is skipped on purpose: `test_repository_boundary_chain_is_complete`. `uv run --locked -m scripts.clopen verify` reports every boundary defect it finds, and the count moves as months are added. Keep the skip until migration is finished and the verifier reports no defects. The owner must remove the skip then; the skip is not a CI gate. Remove this paragraph with the skip.
 
@@ -48,7 +48,7 @@ Journals name payees and accounts by UUID placeholder. Each placeholder resolves
 
 In VS Code with Copilot Chat, enable `chat.useAgentsMdFile` and leave `chat.useNestedAgentsMdFiles` disabled, so the single root `AGENTS.md` is the file that loads as context.
 
-Prettier formats the code and data files under `.prettierrc.mjs`, and `markdownlint-cli2` handles Markdown, configured by `.markdownlint-cli2.mjs`, `.markdownlint.jsonc`, and `.editorconfig`. `bun run check:md` lints Markdown and `bun run format:md` applies the linter's fixes, while `bun run check:prettier` and `bun run format:prettier` check and rewrite the files Prettier covers.
+Prettier formats the code and data files, configured by `.prettierrc.mjs` and `.editorconfig`, and `markdownlint-cli2` handles Markdown, configured by `.markdownlint-cli2.mjs` and `.markdownlint.jsonc`. `bun run check:prettier` and `bun run format:prettier` check and rewrite the files Prettier covers.
 
 ## Troubleshooting
 
