@@ -6,18 +6,21 @@ keep that tree coherent — every documented command exists, each skill stays
 inside its budget, every asset is routed from its ``SKILL.md``, the prompt
 mirror is the prompt directory itself — hold only because every author was
 careful. Each test below turns one property into a contract, reports every
-violation at once, and names the file and the rule that broke.
+violation at once, and names the file and the rule that broke. Those two
+guards are the exception to that reporting promise as well: each asserts one
+rule and stops at the first failure.
 
-Every contract reads a structure and never searches prose. The retirement
-guard is the one exception: it reads the documents for a tree the repository
-deleted, because a structure cannot show that a name is gone. ``package.json``
-goes through `json`, frontmatter and the payee data files through
-`pydantic_yaml`, the budget table through the fenced block that carries it,
-headings and table rows through the lines that state them, prelude payees
-through the directive each line spells, and the assets a ``SKILL.md`` routes
-and the paths a document names through the link targets and inline-code spans
-it quotes. A formatting change moves none of those, so a green run states that
-the structure holds rather than that some phrase survived a search.
+Nearly every contract reads a structure and never searches prose. Two read
+prose instead, because a structure cannot show that a name is gone or that a
+rule still says something it no longer says: the retirement guard and the
+statement-window guard. ``package.json`` goes through `json`, frontmatter and
+the payee data files through `pydantic_yaml`, the budget table through the
+fenced block that carries it, headings and table rows through the lines that
+state them, prelude payees through the directive each line spells, and the
+assets a ``SKILL.md`` routes and the paths a document names through the link
+targets and inline-code spans it quotes. A formatting change moves none of
+those, so a green run states that the structure holds rather than that some
+phrase survived a search.
 """
 
 import json
@@ -50,7 +53,7 @@ WORKSPACE_DIR = AGENTS_DIR / "workspace"
 """The prompt sources, which the OpenCode command mirror must copy byte for byte."""
 PROMPTS_DIR = AGENTS_DIR / "prompts"
 
-"""The aspect skill directories, each a folder carrying its own `SKILL.md`."""
+"""The skill directories, each a folder carrying its own `SKILL.md`."""
 SKILLS_DIR = AGENTS_DIR / "skills"
 
 """The OpenCode command mirror, a tracked symlink to the prompt sources."""
@@ -243,7 +246,7 @@ def _frontmatter(document: Path) -> dict[str, str]:
 
 def _skill_dirs() -> list[Path]:
     """Return every skill directory, sorted by name."""
-    skills = (AGENTS_DIR / "skills").iterdir()
+    skills = SKILLS_DIR.iterdir()
     return sorted(entry for entry in skills if entry.is_dir())
 
 
@@ -914,14 +917,18 @@ def test_secrets_symlinks_exist() -> None:
 
 
 def test_statement_states_the_two_minute_window_and_no_silent_update() -> None:
-    """Assert the statement aspect carries the window the owner ruled on.
+    """Assert the statement aspect's Rules section states the owner's window.
 
     A clock difference of two minutes or less is written and reported, and a
     larger one, a moved date, and a contradicted amount are confirmed first.
-    The aspect must say so, must not claim a silent update, and must not keep
-    the field list that forbade the date and the amount it now governs.
+    The Rules section must say so, must not claim a change the report omits,
+    and must not keep the field list that forbade the date and the amount it
+    now governs. The frontmatter is excluded, so the description cannot
+    satisfy the contract on the rules' behalf.
     """
-    aspect = (SKILLS_DIR / "ingest-statement" / "SKILL.md").read_text(encoding="UTF-8")
-    assert "two minutes" in aspect
-    assert "silent" not in aspect
-    assert "The only fields a match may change are" not in aspect
+    aspect = _read(SKILLS_DIR / "ingest-statement" / "SKILL.md")
+    rules = aspect.split("## Rules", 1)[1].split("## Procedure", 1)[0]
+    assert "of two minutes or less is written and reported" in rules
+    assert "moves the counterpart posting" in rules
+    assert "without appearing in the report" not in rules
+    assert "The only fields a match may change are" not in rules
