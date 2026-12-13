@@ -1,11 +1,11 @@
 ---
 name: ingest-income
-description: Use when money comes back to the owner — a salary, a wage, a freelance or tutoring payment, a scholarship, interest, or a refund or chargeback paid to the owner — and the entry has to say which side of the ledger it belongs on.
+description: Use when money comes to the owner — a salary, a wage, a freelance or tutoring payment, a scholarship, interest, or a refund or chargeback paid to the owner — and the entry has to say which side of the ledger it belongs on.
 ---
 
 # ingest-income
 
-This aspect decides what money coming in contributes: whether it is revenue in its own right or a reversal of an earlier expense, and which account receives it. `ingest` owns intake, matching, the add/update/no-op decision, and the verification gate; `../../instructions/transaction-format.instructions.md` owns the syntax; `../../instructions/accounts.instructions.md` owns the account meanings; `../fix-journals/SKILL.md` owns the check loop.
+This aspect decides what money coming in contributes: whether it is revenue in its own right or a reversal of an earlier expense, which account receives it, and how a withheld amount is separated from the gross. `ingest` owns intake, matching, the add/update/no-op decision, and the verification gate; `../../instructions/transaction-format.instructions.md` owns the syntax; `../../instructions/accounts.instructions.md` owns the account meanings; `../fix-journals/SKILL.md` owns the check loop.
 
 ## When to use
 
@@ -16,7 +16,7 @@ A statement row, payslip, invoice, or notification that increases an asset with 
 1. **Revenue or reversal.** New money is revenue. Money returning for something already bought is a reversal, posted negative to the same expense account, in the month the money arrived; it never reopens a closed month. A chargeback is a reversal.
 2. **Gross before withheld.** A payslip that prints gross and a withheld amount posts the gross to revenue and the withholding to its own declared account. A net-only figure posts what arrived, and the difference is not invented.
 3. **Interest and rewards are revenue.** A statement credit that offsets a purchase is a reversal instead; the printed wording decides, not the account.
-4. **The receiving side names the account.** The money side is the actual bank, card, or wallet account, and the revenue or reversal is the other posting. A refund a card prints credits that card, never a bank the source did not name.
+4. **The receiving side names the account.** The money side is the actual bank, card, or wallet account, and the revenue or reversal is the other posting.
 5. **No netting across classes.** A row holding a salary and a reimbursement for expenses advanced is two claims, each with its own account.
 
 ## Procedure
@@ -28,7 +28,7 @@ A statement row, payslip, invoice, or notification that increases an asset with 
 
 ## Worked example
 
-A payslip prints a salary of 20 000.00 HKD paid into the bank:
+A payslip prints a salary of 20 000.00 HKD, paid into the bank at 12:00:00:
 
 ```hledger
 2026-06-30 <employer-uuid>  ; activity: work, time: 12:00:00, timezone: UTC+08:00
@@ -36,7 +36,7 @@ A payslip prints a salary of 20 000.00 HKD paid into the bank:
     revenues:incomes:work                 -20 000.00 HKD
 ```
 
-A card prints `REFUND` for a 50.00 HKD meal:
+A card prints `REFUND` at 13:00:00 for a 50.00 HKD meal:
 
 ```hledger
 2026-07-02 Generic Cafe  ; activity: eating, time: 13:00:00, timezone: UTC+08:00
