@@ -700,7 +700,9 @@ async def verify_family(
 
     A journal that cannot be read reports one ``UNREADABLE`` defect and breaks
     its chain in both directions, so the months around the gap are never
-    compared with each other across it.
+    compared with each other across it; any other failure from loading the
+    journal or reading its accounts reports the same defect with the
+    exception's text as the detail, and cancellation is never a defect.
 
     The returned defects are sorted by month, journal, kind, and detail, so the
     report is stable regardless of the order the journals arrive in.
@@ -716,8 +718,13 @@ async def verify_family(
         for path in sorted(groups[name], key=lambda journal: journal.parent.name):
             try:
                 loaded.append(await load_journal(path))
-            except Unreadable as exc:
-                defects.append(_unreadable(path, exc.detail))
+            # Cancellation ends the caller's scope, so it must never become a
+            # defect. Every other type is reported like ``Unreadable``, so the
+            # blind catch is deliberate.
+            except get_cancelled_exc_class():
+                raise
+            except BaseException as exc:  # noqa: BLE001
+                defects.append(_unreadable(path, str(exc)))
                 loaded.append(None)
         anchor = _anchor_month(
             [

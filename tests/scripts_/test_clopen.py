@@ -13,7 +13,7 @@ from os import PathLike
 from pathlib import Path as StdPath
 
 import pytest
-from anyio import Path
+from anyio import Path, get_cancelled_exc_class
 
 from scripts import clopen
 
@@ -1130,6 +1130,26 @@ async def test_unreadable_journal_reported(tmp_path: PathLike[str]) -> None:
     assert defects[0].detail.startswith("hledger print exited 1: ")
 
 
+@pytest.mark.anyio
+async def test_an_unexpected_error_loading_a_journal_is_reported(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A journal that cannot be loaded is a defect, not a crash."""
+
+    async def _boom(*_args: object, **_kwargs: object) -> None:
+        """Raise a type the verifier does not list as an expected failure."""
+        raise RuntimeError("loader of the future")
+
+    monkeypatch.setattr(clopen, "load_journal", _boom)
+
+    journal = StdPath(tmp_path) / "2026-04" / "self.journal"
+
+    defects = await clopen.verify_family([journal], "2026-06")
+
+    assert _kinds(defects) == [("2026-04", "unreadable")]
+    assert defects[0].detail == "loader of the future"
+
+
 def _write_chain(folder: StdPath) -> list[StdPath]:
     """Write one clean and one closing-less month, in two journal families."""
     june = _write_journal(
@@ -1263,6 +1283,25 @@ async def test_account_types_failure_reported(
 
     assert _kinds(defects) == [("2026-04", "unreadable")]
     assert defects[0].detail == "hledger accounts --types exited 2: boom"
+
+
+@pytest.mark.anyio
+async def test_cancellation_from_a_journal_run_propagates(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancelled scope must end the run, not become an unreadable defect."""
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    april = _write_journal(folder, "2026-04", _clean_month("2026-04", "0.00"))
+
+    async def _cancel(*_args: object, **_kwargs: object) -> None:
+        """Raise the backend's cancellation error instead of returning accounts."""
+        raise get_cancelled_exc_class()("scope cancelled")
+
+    monkeypatch.setattr(clopen, "_closed_accounts", _cancel)
+
+    with pytest.raises(get_cancelled_exc_class()):
+        await clopen.verify_family([april], "2026-06")
 
 
 @pytest.mark.anyio
@@ -1595,3 +1634,4 @@ async def test_an_unexpected_error_from_a_journal_run_is_reported(
     defects = await clopen.verify_family([april], "2026-06")
 
     assert [defect.kind for defect in defects] == ["unreadable"]
+    assert defects[0].detail == "hledger wrapper of the future"
