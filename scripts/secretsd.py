@@ -160,12 +160,29 @@ def _refresh_or_refusal(
     try:
         fresh = _decrypt(runner, file)
         mtime_ns = os.stat(file).st_mtime_ns
-    except CalledProcessError:
+    except (CalledProcessError, OSError, ValueError):
         return Response(ok=False, error=error)
     state.values.clear()
     state.values.update(fresh)
     state.mtime_ns = mtime_ns
     return None
+
+
+def _refresh_if_stale(
+    state: _State, runner: Callable[..., str], file: str
+) -> Response | None:
+    """Refresh the cache when the mapping changed, or return the refusal that earns.
+
+    The stat that decides whether a refresh is due can fail the way the reload does, so
+    it answers the same refusal rather than escaping the handler.
+    """
+    try:
+        changed = os.stat(file).st_mtime_ns != state.mtime_ns
+    except OSError:
+        return Response(ok=False, error="refresh failed")
+    if not changed:
+        return None
+    return _refresh_or_refusal(state, runner, file)
 
 
 def _dispatch(
@@ -204,10 +221,13 @@ def _dispatch(
     if request.op == "set":
         if request.key is None or request.value is None:
             return Response(ok=False, error="missing key or value")
-        runner(
-            ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
-            input=request.value,
-        )
+        try:
+            runner(
+                ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
+                input=request.value,
+            )
+        except CalledProcessError:
+            return Response(ok=False, error="write failed")
         refusal = _refresh_or_refusal(
             state, runner, file, error="write applied, refresh failed"
         )
@@ -215,7 +235,10 @@ def _dispatch(
 
     if request.key is None:
         return Response(ok=False, error="missing key")
-    runner(["sops", "unset", file, f'["{request.key}"]'])
+    try:
+        runner(["sops", "unset", file, f'["{request.key}"]'])
+    except CalledProcessError:
+        return Response(ok=False, error="write failed")
     refusal = _refresh_or_refusal(
         state, runner, file, error="write applied, refresh failed"
     )
@@ -307,9 +330,7 @@ def serve(
                     response = Response(ok=False, error="locked")
                 else:
                     state.touched = now
-                    refusal: Response | None = None
-                    if os.stat(file_name).st_mtime_ns != state.mtime_ns:
-                        refusal = _refresh_or_refusal(state, runner, file_name)
+                    refusal = _refresh_if_stale(state, runner, file_name)
                     if refusal is None:
                         response = _dispatch(request, state, runner, file_name)
                     else:

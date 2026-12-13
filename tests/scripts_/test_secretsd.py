@@ -86,19 +86,19 @@ class RecordingRunner:
 
 
 class FailingRunner:
-    """Wrap a runner and refuse its decrypt the way sops does while switched on."""
+    """Wrap a runner and refuse one named sops call the way sops does."""
 
     inner: Callable[..., str]
-    failing: bool
+    failing: str | None
 
     def __init__(self, inner: Callable[..., str]) -> None:
         """Start passing every call through to ``inner``."""
         self.inner = inner
-        self.failing = False
+        self.failing = None
 
     def __call__(self, args: list[str], input: str | None = None) -> str:
-        """Fail a decrypt while ``failing`` is set, and pass every call through."""
-        if self.failing and args[1] == "--decrypt":
+        """Raise a sops refusal for the subcommand named by ``failing``, and pass the rest."""
+        if self.failing == args[1]:
             raise CalledProcessError(1, args, stderr="boom")
         return self.inner(args, input)
 
@@ -360,7 +360,7 @@ def test_a_failed_refresh_answers_once_and_keeps_the_cached_values(
         assert first.data == FIRST_VALUE, "the first read should be served"
         assert len(inner.calls) == 1, "startup should decrypt exactly once"
 
-        runner.failing = True
+        runner.failing = "--decrypt"
         utime(file, ns=(BASE_MTIME + 1, BASE_MTIME + 1))
         refusal = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
         assert refusal.ok is False, "a failed refresh must not report success"
@@ -375,7 +375,7 @@ def test_a_failed_refresh_answers_once_and_keeps_the_cached_values(
         assert cached.ok is True, "the cached values must survive the failure"
         assert cached.data == FIRST_VALUE, "the failed refresh must not clear them"
 
-        runner.failing = False
+        runner.failing = None
         inner.document[FIRST_KEY] = NEW_VALUE
         utime(file, ns=(BASE_MTIME + 2, BASE_MTIME + 2))
         recovered = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
@@ -395,7 +395,7 @@ def test_a_write_that_lands_then_fails_to_refresh_names_both_halves(
     runner = FailingRunner(inner)
 
     with running_daemon(monkeypatch, file, runner, clock) as daemon:
-        runner.failing = True
+        runner.failing = "--decrypt"
         writes = (
             secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE),
             secretsd.Request(op="unset", key=SECOND_KEY),
@@ -407,6 +407,79 @@ def test_a_write_that_lands_then_fails_to_refresh_names_both_halves(
                 "the refusal must say the value landed before the cache failed"
             )
         assert inner.document == {FIRST_KEY: NEW_VALUE}, "both writes must have landed"
+
+
+def test_a_write_that_does_not_land_reports_it_without_a_traceback(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A refused sops write answers one error response and changes nothing."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    inner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    runner = FailingRunner(inner)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        writes = (
+            ("set", secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE)),
+            ("unset", secretsd.Request(op="unset", key=SECOND_KEY)),
+        )
+        for subcommand, write in writes:
+            runner.failing = subcommand
+            refusal = daemon.request(write)
+            assert refusal.ok is False, "a failed write must not report success"
+            assert refusal.error == "write failed", "a failed write must name itself"
+        assert inner.document == {FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE}, (
+            "a failed write must leave the mapping as it was"
+        )
+        cached = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert cached.data == FIRST_VALUE, "a failed write must leave the cache alone"
+        assert capsys.readouterr().err == "", (
+            "a failed write must not print a traceback"
+        )
+
+
+def test_a_mapping_that_vanishes_is_one_refusal(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A mapping deleted mid-run refuses the request instead of killing the handler."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    inner = RecordingRunner({FIRST_KEY: FIRST_VALUE})
+    armed = False
+
+    def vanishing(args: list[str], input: str | None = None) -> str:
+        """Serve the document, and remove the mapping once the test arms it."""
+        answer = inner(args, input)
+        if armed:
+            file.unlink()
+        return answer
+
+    with running_daemon(monkeypatch, file, vanishing, clock) as daemon:
+        first = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert first.data == FIRST_VALUE, "the first read should be served"
+
+        armed = True
+        utime(file, ns=(BASE_MTIME + 1, BASE_MTIME + 1))
+        vanished = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert vanished.ok is False, "a vanished mapping must not report success"
+        assert vanished.error == "refresh failed", (
+            "a vanished mapping is a reload failure"
+        )
+
+        gone = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert gone.ok is False, "a missing mapping must not report success"
+        assert gone.error == "refresh failed", "the daemon must still answer"
+        assert capsys.readouterr().err == "", (
+            "a vanished mapping must not print a traceback"
+        )
 
 
 def test_set_writes_with_stdin_then_refreshes(

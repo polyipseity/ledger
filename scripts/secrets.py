@@ -7,8 +7,8 @@ call ``sops``. Value-dependent commands speak one JSON line at a time to the
 owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
 identity themselves. A missing socket exits 3, and so does a mapping that cannot
 be read or parsed; a locked daemon exits 4. A missing socket, a locked daemon,
-and a mapping that ``daemon`` cannot read all print the same pause line, which
-tells the agent to wait for the owner.
+and a mapping that keeps the daemon from starting all print the same pause line,
+which tells the agent to wait for the owner.
 """
 
 import re
