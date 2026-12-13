@@ -6,9 +6,7 @@ keep that tree coherent — every documented command exists, each skill stays
 inside its budget, every asset is routed from its ``SKILL.md``, the prompt
 mirror is the prompt directory itself — hold only because every author was
 careful. Each test below turns one property into a contract, reports every
-violation at once, and names the file and the rule that broke. Those two
-guards are the exception to that reporting promise as well: each asserts one
-rule and stops at the first failure.
+violation at once, and names the file and the rule that broke.
 
 Nearly every contract reads a structure and never searches prose. Two read
 prose instead, because a structure cannot show that a name is gone or that a
