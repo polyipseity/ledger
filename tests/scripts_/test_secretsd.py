@@ -569,6 +569,37 @@ def test_a_connect_and_close_leaves_no_traceback(
     assert captured.err == "", "a connect-and-close probe must not print a traceback"
 
 
+def test_a_malformed_request_line_gets_an_error_response(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Garbage is answered with one error line, not a traceback."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        with socket(AF_UNIX, SOCK_STREAM) as junk:
+            junk.connect(fspath(daemon.path))
+            junk.settimeout(5.0)
+            junk.sendall(b"not json\n")
+            raw = b""
+            while not raw.endswith(b"\n"):
+                chunk = junk.recv(4096)
+                assert chunk, "a bad request must still get one line back"
+                raw += chunk
+        response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
+        assert response.ok is False, "a bad request must not succeed"
+        assert response.error == "bad request", "a bad request must say bad request"
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must keep serving after a bad request"
+    captured = capsys.readouterr()
+    assert captured.err == "", "a bad request must not print a traceback"
+
+
 def test_a_silent_client_cannot_stall_the_daemon(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

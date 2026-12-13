@@ -266,21 +266,25 @@ def serve(
                 stream.close()
             if not line:
                 return
-            request = Request.model_validate_json(line.decode("utf-8"))
-            now = clock()
-            if (
-                state.locked
-                or now - state.touched >= idle
-                or now - state.started >= hard
-            ):
-                state.locked = True
-                state.values.clear()
-                response = Response(ok=False, error="locked")
+            try:
+                request = Request.model_validate_json(line.decode("utf-8"))
+            except ValueError:
+                response = Response(ok=False, error="bad request")
             else:
-                state.touched = now
-                if os.stat(file_name).st_mtime_ns != state.mtime_ns:
-                    _refresh(state, runner, file_name)
-                response = _dispatch(request, state, runner, file_name)
+                now = clock()
+                if (
+                    state.locked
+                    or now - state.touched >= idle
+                    or now - state.started >= hard
+                ):
+                    state.locked = True
+                    state.values.clear()
+                    response = Response(ok=False, error="locked")
+                else:
+                    state.touched = now
+                    if os.stat(file_name).st_mtime_ns != state.mtime_ns:
+                        _refresh(state, runner, file_name)
+                    response = _dispatch(request, state, runner, file_name)
             self.request.sendall((response.model_dump_json() + "\n").encode("utf-8"))
 
     with _UnixStreamServer(fspath(socket_file), Handler) as server:
