@@ -201,10 +201,12 @@ def test_a_mapping_that_cannot_be_read_exits_three(
     """A mapping that cannot be parsed or decoded is a file failure, not a traceback."""
     not_a_mapping = Path(tmp_path) / "mappings.yml"
     not_a_mapping.write_text("- not\n- a mapping\n", encoding="utf-8")
+    truncated = Path(tmp_path) / "truncated.yml"
+    truncated.write_text("first: [unclosed\n", encoding="utf-8")
     undecodable = Path(tmp_path) / "undecodable.yml"
     undecodable.write_bytes(b"\xff\xfe")
 
-    for mapping in (not_a_mapping, undecodable):
+    for mapping in (not_a_mapping, truncated, undecodable):
         monkeypatch.setattr(secrets, "MAPPING_FILE", mapping)
         for argv in (["list"], ["grep", "."]):
             assert secrets.main(argv) == 3, f"{argv} must report an unreadable mapping"

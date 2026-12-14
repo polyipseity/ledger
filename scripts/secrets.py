@@ -24,8 +24,6 @@ from subprocess import CalledProcessError, run
 from time import monotonic
 from typing import TextIO, cast
 
-from pydantic import ValidationError
-
 from . import secretsd
 from .utils.secret_index import read_keys
 
@@ -82,7 +80,9 @@ def list_main(file: PathLike[str] | None = None, *, out: TextIO | None = None) -
     try:
         text = Path(source).read_text(encoding="utf-8")
         keys = read_keys(text)
-    except (OSError, UnicodeDecodeError, ValidationError) as exc:
+    # ValueError covers undecodable bytes, unparsed YAML, and a document of the
+    # wrong shape, so one handler reports every unreadable mapping.
+    except (OSError, ValueError) as exc:
         _print_error(str(exc))
         return 3
     for key in keys:
@@ -107,7 +107,9 @@ def grep_main(
     try:
         text = Path(source).read_text(encoding="utf-8")
         keys = read_keys(text)
-    except (OSError, UnicodeDecodeError, ValidationError) as exc:
+    # ValueError covers undecodable bytes, unparsed YAML, and a document of the
+    # wrong shape, so one handler reports every unreadable mapping.
+    except (OSError, ValueError) as exc:
         _print_error(str(exc))
         return 3
     for key in keys:
@@ -147,7 +149,9 @@ def _send(
             while not raw.endswith(b"\n"):
                 chunk = client.recv(4096)
                 if not chunk:
-                    raise ConnectionError("daemon closed the connection")
+                    raise ConnectionError(
+                        "daemon closed the connection before answering"
+                    )
                 raw += chunk
     except OSError as exc:
         print(PAUSE_LINE, file=stream)

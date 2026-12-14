@@ -6,6 +6,7 @@ from typing import cast
 
 from pydantic import BaseModel
 from pydantic_yaml import parse_yaml_raw_as
+from ruamel.yaml.error import YAMLError
 
 """Public symbols exported by this module."""
 __all__ = (
@@ -25,15 +26,20 @@ def read_keys(text: str) -> tuple[str, ...]:
     """Return the top-level mapping keys from SOPS YAML in file order.
 
     Only keys are read: values and the `sops` metadata block never appear in
-    the result, and a parser error propagates unchanged to the caller.
+    the result. Text that does not parse raises `ValueError`, the same type a
+    document of the wrong shape already raises, so a caller handles both with
+    one handler instead of the YAML library's exception types.
     """
     # pydantic_yaml's TypeVar is BaseModel-bound, but its parse path validates
     # through TypeAdapter, which accepts this plain container type. The casts
     # bridge that annotation gap; the call itself passes the same type object.
-    document = cast(
-        "dict[str, object]",
-        parse_yaml_raw_as(cast("type[BaseModel]", dict[str, object]), text),
-    )
+    try:
+        document = cast(
+            "dict[str, object]",
+            parse_yaml_raw_as(cast("type[BaseModel]", dict[str, object]), text),
+        )
+    except YAMLError as exc:
+        raise ValueError(str(exc)) from exc
     return tuple(key for key in document if key != _SOPS_METADATA)
 
 

@@ -58,17 +58,22 @@ def test_read_keys_returns_uuid_keys_in_file_order() -> None:
     )
 
 
-def test_read_keys_propagates_parser_error_unchanged() -> None:
-    """Malformed YAML raises the parser's own exception, not a wrapper."""
+def test_read_keys_reports_a_parser_error_as_a_value_error() -> None:
+    """Malformed YAML raises the ValueError its callers handle, message intact."""
     malformed = "a: [1, 2\n"
     # The BaseModel-bound TypeVar does not match the TypeAdapter-based runtime
     # path that accepts this plain container type, so the model argument is
     # cast to the bound without changing what the call receives.
     with pytest.raises(YAMLError) as direct:
         parse_yaml_raw_as(cast("type[BaseModel]", dict[str, object]), malformed)
-    with pytest.raises(type(direct.value)) as through:
+    with pytest.raises(ValueError) as through:
         secret_index.read_keys(malformed)
-    assert str(through.value) == str(direct.value)
+    assert type(through.value) is ValueError, (
+        "callers handle ValueError, so the parser's own type must not escape"
+    )
+    assert str(through.value) == str(direct.value), (
+        "the message must be the parser's, not a paraphrase"
+    )
 
 
 def test_longest_common_substring_finds_the_contiguous_run() -> None:

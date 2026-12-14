@@ -1168,6 +1168,24 @@ async def test_cancellation_while_loading_a_journal_propagates(
         )
 
 
+@pytest.mark.anyio
+async def test_an_interrupt_while_loading_a_journal_propagates(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process-level interrupt must end the run, not become an unreadable defect."""
+
+    async def _interrupt(*_args: object, **_kwargs: object) -> None:
+        """Raise a process-level interrupt instead of loading the journal."""
+        raise KeyboardInterrupt("interrupting load")
+
+    monkeypatch.setattr(clopen, "load_journal", _interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        await clopen.verify_family(
+            [StdPath(tmp_path) / "2026-04" / "self.journal"], "2026-06"
+        )
+
+
 def _write_chain(folder: StdPath) -> list[StdPath]:
     """Write one clean and one closing-less month, in two journal families."""
     june = _write_journal(
