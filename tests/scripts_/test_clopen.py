@@ -772,7 +772,7 @@ async def test_missing_closing_reported(tmp_path: PathLike[str]) -> None:
 
 @pytest.mark.anyio
 async def test_missing_opening_reported(tmp_path: PathLike[str]) -> None:
-    """A closing with no opening reports the omission wherever it sits."""
+    """A closing with no opening reports the omission at or before the current month."""
 
     folder = StdPath(tmp_path) / "ledger" / "2026"
     april = _write_journal(
@@ -924,7 +924,12 @@ async def test_closing_without_zero_assertion_reported(
 
 @pytest.mark.anyio
 async def test_future_month_boundary_reported(tmp_path: PathLike[str]) -> None:
-    """Boundaries in a month after the current one are unexpected."""
+    """Boundaries in a month after the current one are unexpected.
+
+    The future-month rule covers a closing that sits alone there too: the
+    closing-without-opening rule stops at the current month, so that closing is
+    reported as unexpected rather than as a missing opening.
+    """
 
     folder = StdPath(tmp_path) / "ledger" / "2026"
     april = _write_journal(
@@ -954,15 +959,27 @@ async def test_future_month_boundary_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await _defects([april, may], "2026-04")
+    august = _write_journal(
+        folder,
+        "2026-08",
+        """\
+2026-08-31 closing balances  ; clopen: , time: 23:59:59, timezone: UTC+08:00
+    assets:cash                       = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+
+    defects = await _defects([april, may, august], "2026-04")
 
     assert _kinds(defects) == [
         ("2026-05", "unexpected_boundary"),
         ("2026-05", "unexpected_boundary"),
+        ("2026-08", "unexpected_boundary"),
     ]
     assert [defect.detail for defect in defects] == [
         "closing balances transaction in a month after 2026-04",
         "opening balances transaction in a month after 2026-04",
+        "closing balances transaction in a month after 2026-04",
     ]
 
 
@@ -1315,12 +1332,12 @@ async def test_verify_returns_zero_when_clean(
 
 
 @pytest.mark.anyio
-async def test_verify_prints_pending_months_without_failing(
+async def test_verify_prints_pending_months_after_the_defects(
     tmp_path: PathLike[str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The months after both bounds are printed as information and exit zero."""
+    """Every pending line follows every defect line and never decides the exit code."""
 
     ledger = StdPath(tmp_path) / "ledger"
     _write_journal(ledger / "2026", "2026-06", _clean_month("2026-06", "0.00"))
@@ -1333,12 +1350,27 @@ async def test_verify_prints_pending_months_without_failing(
     assets:cash                      -10.00 HKD
 """,
     )
+    august = _write_journal(
+        ledger / "2026",
+        "2026-08",
+        """\
+2026-08-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
     code = await clopen.verify(clopen.Arguments(command="verify", now="2026-07"))
 
-    assert code == 0
-    assert capsys.readouterr().out == "pending: self.journal: 2026-07\n"
+    assert code == 1
+    assert capsys.readouterr().out.splitlines() == [
+        (
+            f"{august.resolve()}:2026-08: unexpected_boundary: "
+            "opening balances transaction in a month after 2026-07"
+        ),
+        "pending: self.journal: 2026-07",
+    ]
 
 
 @pytest.mark.anyio
@@ -1469,7 +1501,7 @@ async def test_parser_builds_verify_arguments(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.anyio
-async def test_current_month_missing_opening_reported(tmp_path: PathLike[str]) -> None:
+async def test_current_month_may_open_without_closing(tmp_path: PathLike[str]) -> None:
     """The current month may open and leave its closing to the month that trades in it.
 
     No later month has opened, so the current month is the newest opening and
@@ -1686,6 +1718,46 @@ async def test_months_after_the_newest_bound_are_pending(
 
 
 @pytest.mark.anyio
+async def test_bounds_ignore_months_after_the_current_month(
+    tmp_path: PathLike[str],
+) -> None:
+    """A future month sets no bound, so it asks nothing of the months before it.
+
+    2026-08 opens while the current month is 2026-05: were that opening allowed
+    to set the opening bound, 2026-05 would owe an opening. It sets nothing, so
+    2026-05 is after both bounds and pending, and the future opening is the one
+    boundary the future-month rule reports.
+    """
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    may = _write_journal(
+        folder,
+        "2026-05",
+        """\
+2026-05-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
+""",
+    )
+    august = _write_journal(
+        folder,
+        "2026-08",
+        """\
+2026-08-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+
+    report = await clopen.verify_family([may, august], "2026-05")
+
+    assert _kinds(report.defects) == [("2026-08", "unexpected_boundary")]
+    assert report.pending == (
+        clopen.PendingMonths(journal="self.journal", months=("2026-05",)),
+    )
+
+
+@pytest.mark.anyio
 async def test_a_forgotten_opening_before_the_newest_opening_is_reported(
     tmp_path: PathLike[str],
 ) -> None:
@@ -1787,7 +1859,7 @@ async def test_a_stream_that_never_closed_lists_every_month_as_pending(
 
 
 @pytest.mark.anyio
-async def test_a_closing_without_an_opening_is_reported_wherever_it_sits(
+async def test_a_closing_without_an_opening_is_reported_before_both_bounds(
     tmp_path: PathLike[str],
 ) -> None:
     """A month that closes without opening is a defect even before both bounds.

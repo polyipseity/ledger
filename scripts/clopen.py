@@ -21,10 +21,10 @@ its own two bounds, taken from its months at or before the current one: every
 month at or before the newest opening must open, every month at or before the
 newest closing must close, and a month after both expects neither, because the
 family has stopped trading there. A month that closes without opening is a
-defect wherever it sits, and a month after the current one must carry neither
-block. The months after both bounds are printed after the defects as one
-``pending:`` line per family: information, never a defect, and never part of
-the exit code. On top of that presence rule, the boundaries are checked in
+defect at or before the current month, and a month after the current one must
+carry neither block. The months after both bounds are printed after the defects
+as one ``pending:`` line per family: information, never a defect, and never
+part of the exit code. On top of that presence rule, the boundaries are checked in
 content: the opening must sit first in the month and the closing last, every
 closing posting must assert a zero balance, every asset, cash, and liability
 account with a non-zero balance must be zeroed by the closing, and each
@@ -718,7 +718,7 @@ class VerifyReport:
         defects: Every boundary defect, sorted by month, journal, kind, and
             detail.
         pending: The months each family expects no boundary from, one entry per
-            family in filename order.
+            family that has pending months, in filename order.
     """
 
     defects: tuple[Defect, ...]
@@ -768,7 +768,7 @@ async def verify_family(
     its own, taken from its months at or before ``now_month``: the newest month
     that opens, and the newest month that closes. A month at or before either
     bound must carry that block, a month after both expects neither, and a
-    month that closes without opening is a defect wherever it sits.
+    month that closes without opening is a defect at or before ``now_month``.
 
     A journal that cannot be read reports one ``UNREADABLE`` defect and breaks
     its chain in both directions, so the months around the gap are never
@@ -780,8 +780,9 @@ async def verify_family(
     The defects are sorted by month, journal, kind, and detail, so the report
     is stable regardless of the order the journals arrive in. The pending
     months are the ones after both bounds and at or before ``now_month``,
-    grouped by family in filename order: the verifier expects no boundary in
-    any of them, and they never count as defects.
+    grouped by family in filename order, with a family that has none left out:
+    the verifier expects no boundary in any of them, and they never count as
+    defects.
     """
     groups: dict[str, list[StdPath]] = defaultdict(list)
     for candidate in journals:
@@ -913,8 +914,8 @@ def _presence_defects(
     A month after ``now_month`` must carry neither block. At or before it, a
     month at or before the opening bound must open and one at or before the
     closing bound must close; a month after both bounds expects neither. A
-    closing with no opening is a defect wherever it sits, because the tool
-    writes the two blocks together.
+    closing with no opening is a defect at or before ``now_month``, because the
+    tool writes the two blocks together.
     """
     if journal.month > now_month:
         if journal.opening is not None:
