@@ -502,10 +502,13 @@ async def _process_journal(journal: PathLike[str]) -> None:
 
     # determine location of next-month journal.  the repository supports
     # two layouts: `ledger/YYYY/YYYY-MM/` and `ledger/YYYY-MM/`.  in the first
-    # case `p.parent.parent` already points at the ``YYYY`` folder; in the
-    # second it points at the ledger root.  appending the ``YYYY-MM`` segment
-    # to whatever is returned gives the correct directory in both cases.
-    next_folder = p.parent.parent / f"{next_year:04d}-{next_month:02d}"
+    # case `p.parent.parent` points at the closing year's folder, so a December
+    # close has to step up one folder and name the next year; in the second
+    # `p.parent.parent` is the ledger root and takes the next month directly.
+    leader = p.parent.parent
+    if leader.name == p.parent.name[:4]:
+        leader = leader.parent / f"{next_year:04d}"
+    next_folder = leader / f"{next_year:04d}-{next_month:02d}"
     next_journal = next_folder / p.name
 
     next_exists = await Path(next_journal).exists()

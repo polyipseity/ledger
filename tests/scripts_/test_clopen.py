@@ -369,6 +369,67 @@ async def test_clopen_alt_missing_next_still_processes_main(
 
 
 @pytest.mark.anyio
+async def test_clopen_december_close_creates_next_year_folder(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A December close in the year layout writes its opening into the next year."""
+
+    ledger: Path = Path(tmp_path) / "ledger"
+    await (ledger / "2026" / "2026-12").mkdir(parents=True)
+    old_j: Path = ledger / "2026" / "2026-12" / "self.journal"
+    await old_j.write_text('include "preludes/self.journal"\n')
+
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
+
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
+        """Return canned closing/opening output for ``journal``."""
+
+        return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
+
+    monkeypatch.setattr(clopen, "run_hledger", fake_run_hledger)
+
+    args = clopen.Arguments(command="close", period="2026-12")
+    assert await clopen.main(args) == 0
+
+    new_j = ledger / "2027" / "2027-01" / "self.journal"
+    assert await new_j.exists()
+    assert not await (ledger / "2026" / "2027-01").exists()
+    assert "2027-01-01 opening balances" in await new_j.read_text()
+
+
+@pytest.mark.anyio
+async def test_clopen_december_close_keeps_flat_layout(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A December close in `ledger/YYYY-MM/` writes into the flat next folder."""
+
+    ledger: Path = Path(tmp_path) / "ledger"
+    await (ledger / "2026-12").mkdir(parents=True)
+    old_j: Path = ledger / "2026-12" / "self.journal"
+    await old_j.write_text('include "preludes/self.journal"\n')
+
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
+
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
+        """Return canned closing/opening output for ``journal``."""
+
+        return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
+
+    monkeypatch.setattr(clopen, "run_hledger", fake_run_hledger)
+
+    args = clopen.Arguments(command="close", period="2026-12")
+    assert await clopen.main(args) == 0
+
+    new_j = ledger / "2027-01" / "self.journal"
+    assert await new_j.exists()
+    assert "2027-01-01 opening balances" in await new_j.read_text()
+
+
+@pytest.mark.anyio
 async def test_clopen_no_journals(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
