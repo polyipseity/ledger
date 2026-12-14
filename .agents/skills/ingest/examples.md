@@ -556,10 +556,10 @@ Notes: what was left out is the third line's name, which is neither guessed nor 
 
 ## 14. Tags: the order the formatter keeps
 
-One shave, taken from a slip that prints a date, a clock, and the service, needs a four-key header and no item line:
+A haircut, taken from a slip that prints a date, a clock, and the service, needs a four-key header and no item line:
 
 ```hledger
-2025-03-11 barbershop  ; activity: service, service: shaving, time: 16:08:23, timezone: UTC+08:00
+2025-03-11 barbershop  ; activity: service, service: haircutting, time: 16:08:23, timezone: UTC+08:00
     expenses:services      111.00 HKD
     assets:cash           -111.00 HKD
 ```
