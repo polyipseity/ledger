@@ -343,25 +343,19 @@ def _span_names_a_path(span: str) -> bool:
 def _resolves(document: Path, token: str) -> bool:
     """Report whether ``token`` names a path that exists.
 
-    A relative target resolves against the document's own directory first and
-    against the repository root second, so a link written from a nested skill
-    and a path quoted the way a reader would type it both count. A target that
-    begins with parent-directory segments is also tried with those stripped,
-    because a document may quote a path the way a journal three levels down
-    would spell it. Stripping makes the check blind to depth: a pointer with
-    the wrong number of parent segments still resolves when its tail exists at
-    the repository root, so this proves the tail names a file, not that the
-    pointer is spelled with the right depth.
+    A target that begins with a parent-directory segment is resolved against
+    the document's own directory alone, so its depth is the document's to get
+    right. A target without one resolves against that directory and against
+    the repository root, so a link written from a nested skill and a path
+    quoted the way a reader would type it both count; a target beginning with
+    ``./`` is one of those, and the document's directory decides it.
     """
     target = token.partition("::")[0].partition("#")[0]
     if not target:
         return True
-    if (document.parent / target).exists() or (REPO_ROOT / target).exists():
-        return True
-    stripped = target
-    while stripped.startswith(("../", "./")):
-        stripped = stripped.partition("/")[2]
-    return (REPO_ROOT / stripped).exists()
+    if target.startswith("../"):
+        return (document.parent / target).exists()
+    return (document.parent / target).exists() or (REPO_ROOT / target).exists()
 
 
 def _path_violations(document: Path) -> list[str]:
@@ -1038,6 +1032,35 @@ def test_a_missing_parent_pointer_is_reported(
     document.write_text("`../nowhere/missing.md`\n", encoding="UTF-8")
     assert _path_violations(document) == [
         "skill/probe.md: `../nowhere/missing.md` names no path"
+    ]
+
+
+def test_a_parent_pointer_with_the_wrong_depth_is_reported(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """A `../` span resolves against the document's own directory, depth included.
+
+    The probe document sits two levels below the patched repository root and
+    names a file that is two levels up, so the pointer is the one a reader at
+    that depth would type. The same name one level too high names the root's
+    own parent, which holds no such file, and the guard has to report it rather
+    than find the tail at the root; a `./` span stays the local path it is.
+    """
+    root = Path(tmp_path)
+    monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", root)
+    journal = root / "ledger" / "self.journal"
+    journal.parent.mkdir()
+    journal.write_text("", encoding="UTF-8")
+    document = root / "one" / "two" / "probe.md"
+    document.parent.mkdir(parents=True)
+
+    document.write_text("`../../ledger/self.journal`\n`./probe.md`\n", encoding="UTF-8")
+    assert _path_violations(document) == []
+
+    document.write_text("`../../../ledger/self.journal`\n", encoding="UTF-8")
+    assert _path_violations(document) == [
+        "one/two/probe.md: `../../../ledger/self.journal` names no path"
     ]
 
 

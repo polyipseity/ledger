@@ -85,7 +85,7 @@ from os import PathLike, fspath
 from pathlib import Path as StdPath
 from typing import final
 
-from anyio import Path, get_cancelled_exc_class
+from anyio import Path, get_cancelled_exc_class, to_thread
 from asyncer import runnify
 from pydantic import BaseModel, ConfigDict, RootModel, ValidationError
 
@@ -1146,12 +1146,13 @@ def _unreadable(path: StdPath, detail: str) -> Defect:
 async def verify(args: Arguments) -> int:
     """Verify the selected journals and return ``1`` when any defect is reported.
 
-    The current month is resolved first, then every monthly journal is
-    discovered and narrowed by ``args.period`` and ``args.files``. Each defect
-    is printed as one ``journal:month: kind: detail`` line, then the months each
-    family expects no boundary from are printed as one ``pending:`` line for
-    each family that has pending months, and only the defects decide the exit
-    code, so a caller sees the whole report even when it fails.
+    The current month is resolved first, in a worker thread because deriving it
+    shells out to git and must not stall the event loop, then every monthly
+    journal is discovered and narrowed by ``args.period`` and ``args.files``.
+    Each defect is printed as one ``journal:month: kind: detail`` line, then the
+    months each family expects no boundary from are printed as one ``pending:``
+    line for each family that has pending months, and only the defects decide
+    the exit code, so a caller sees the whole report even when it fails.
 
     Raises:
         ValueError: When ``args.period`` is not a ``YYYY-MM`` month, or when a
@@ -1160,7 +1161,7 @@ async def verify(args: Arguments) -> int:
             chain, so both are rejected instead.
         RuntimeError: When the current month cannot be determined.
     """
-    now_month = resolve_now_month(args.now)
+    now_month = await to_thread.run_sync(resolve_now_month, args.now)
     period = resolve_period(args.period)
     journals = list(await find_monthly_journals(get_ledger_folder(), None))
     if period is not None:

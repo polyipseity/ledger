@@ -11,6 +11,7 @@ from calendar import monthrange
 from collections.abc import Sequence
 from os import PathLike
 from pathlib import Path as StdPath
+from threading import Thread, current_thread
 
 import pytest
 from anyio import Path, get_cancelled_exc_class
@@ -2002,10 +2003,16 @@ async def test_main0_reports_argument_errors(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A rejected argument exits non-zero with one line naming it."""
+    """A rejected argument exits non-zero with one line naming it.
+
+    The month is passed explicitly, so the run never reads the checkout's own
+    last commit date to find it: the test then depends on the parser alone.
+    """
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: StdPath(tmp_path))
-    monkeypatch.setattr(clopen.sys, "argv", ["clopen", "verify", "2026-1"])
+    monkeypatch.setattr(
+        clopen.sys, "argv", ["clopen", "verify", "2026-1", "--now", "2026-01"]
+    )
 
     with pytest.raises(SystemExit) as exit_info:
         await clopen.main0()
@@ -2014,6 +2021,34 @@ async def test_main0_reports_argument_errors(
     assert capsys.readouterr().err == (
         "error: period '2026-1' is not a YYYY-MM month\n"
     )
+
+
+@pytest.mark.anyio
+async def test_the_current_month_is_read_off_the_event_loop(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The git read that derives the month runs in a worker thread.
+
+    ``verify`` runs under anyio and ``resolve_now_month`` shells out to git, so
+    a call made on the loop's own thread stalls every other task for the length
+    of that subprocess. The ledger folder holds no journal, so the run reaches
+    the helper and then reports an empty chain.
+    """
+    loop_thread = current_thread()
+    seen: list[Thread] = []
+
+    def record(explicit: str | None) -> str:
+        """Record the thread the month is resolved on, and answer one month."""
+        seen.append(current_thread())
+        return "2026-06"
+
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: StdPath(tmp_path))
+    monkeypatch.setattr(clopen, "resolve_now_month", record)
+
+    code = await clopen.verify(clopen.Arguments(command="verify"))
+
+    assert code == 0
+    assert [thread is loop_thread for thread in seen] == [False]
 
 
 @pytest.mark.anyio

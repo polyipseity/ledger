@@ -5,7 +5,7 @@ module also verifies journal file discovery, inclusive filtering by period,
 and user-friendly listing helpers.
 """
 
-from datetime import UTC, datetime
+from datetime import datetime
 from os import PathLike, fspath
 from subprocess import CompletedProcess
 from types import SimpleNamespace
@@ -137,7 +137,7 @@ async def test_make_datetime_range_filters_and_filter_journals_between(
     # from January to January should include only 2024-01
     from_dt = datetime.fromisoformat("2024-01-01")
     # The helper parses month folders as naive datetimes, so the bound stays naive too.
-    to_dt = datetime(2024, 1, 31, 23, 59, 59, 999999, tzinfo=UTC).replace(tzinfo=None)
+    to_dt = datetime.fromisoformat("2024-01-31T23:59:59.999999")
     journals_list = [p1, p2]
     filtered = journals.filter_journals_between(journals_list, from_dt, to_dt)
     assert p1 in filtered and p2 not in filtered

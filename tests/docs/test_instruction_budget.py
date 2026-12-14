@@ -83,6 +83,17 @@ def test_instruction_bytes_exceeds_the_ceiling_on_an_oversized_tree(
     assert instruction_bytes(root) == INSTRUCTION_BUDGET_BYTES + 1
 
 
+def test_the_budget_is_the_one_hundred_kilobytes_the_docstring_states() -> None:
+    """The ceiling itself is pinned, so raising the constant cannot widen the budget.
+
+    Every other test here measures the tree against `INSTRUCTION_BUDGET_BYTES`,
+    which leaves the constant free to move: a ceiling of a million bytes would
+    keep the whole file green. The module docstring and the budget test name
+    both state 100 kB, so this pins the number they mean.
+    """
+    assert INSTRUCTION_BUDGET_BYTES == 100_000
+
+
 def test_the_instruction_tree_stays_inside_the_budget() -> None:
     """The tracked instruction tree holds at or below 100 kB combined."""
     total = instruction_bytes(REPO_ROOT)

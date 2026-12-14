@@ -16,7 +16,7 @@ The ledger is one tree, with every shared definition inherited from the preludes
 - **Month level**: [ledger/YYYY/YYYY-MM/self.journal](../../ledger/2024/2024-01/self.journal) holds the transactions, and nothing above it does
 - **Preludes**: [preludes/index.journal](../../preludes/index.journal) is included by both streams and declares the structural accounts, the commodities, and the tags every entry may use; each stream's own prelude declares its accounts, payees, and commodities, and `preludes/*.journal` is the single source for all of them
 
-Each monthly journal starts with an `include` of its own stream's prelude, `../../../preludes/self.journal` or `../../../preludes/self.alternatives.journal`, to inherit those definitions.
+Each monthly journal starts with `include ../../../preludes/self.journal`, or `include ../../../preludes/self.alternatives.journal` for the illiquid stream, to inherit those definitions.
 
 ### Directory example
 
@@ -47,7 +47,7 @@ preludes/
 1. **Root level** (`ledger/index.journal`): includes the two journal streams
 2. **Yearly level** (`ledger/YYYY/self.journal`): organizes the year's months
 3. **Monthly level** (`ledger/YYYY/YYYY-MM/self.journal`): the only level holding transactions
-4. **Prelude inclusion**: every monthly journal includes its own stream's prelude — `../../../preludes/self.journal`, or `../../../preludes/self.alternatives.journal` from the illiquid stream — for the account, commodity, payee, and tag declarations
+4. **Prelude inclusion**: every monthly journal includes its own stream's prelude — `include ../../../preludes/self.journal`, or `include ../../../preludes/self.alternatives.journal` from the illiquid stream — for the account, commodity, payee, and tag declarations
 
 ## File organization
 
