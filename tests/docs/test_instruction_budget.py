@@ -7,7 +7,7 @@ Skill files and data files load on demand and stay outside this contract.
 """
 
 from collections.abc import Sequence
-from os import PathLike, fspath
+from os import PathLike, fspath, readlink
 from pathlib import Path
 from subprocess import run
 
@@ -132,10 +132,11 @@ def _tracked_files(root: PathLike[str]) -> list[str]:
 def _workspace_violations(root: PathLike[str], tracked: Sequence[str]) -> list[str]:
     """Return every tracked file line that points into the private workspace.
 
-    Each tracked path is decoded as UTF-8, and a path that is not a readable
-    file or whose bytes will not decode is skipped rather than guessed at by
-    suffix. Files that must name the workspace to govern, exclude, or guard it
-    are exempt; every other tracked file must leave it unnamed.
+    Each tracked file is decoded as UTF-8; a tracked symlink is checked
+    through its link target, and a path that is not a file, or whose bytes are
+    not UTF-8, is skipped rather than guessed at by suffix. Files that must
+    name the workspace to govern, exclude, or guard it are exempt; every other
+    tracked file must leave it unnamed.
     """
     base = Path(root)
     violations: list[str] = []
@@ -143,6 +144,10 @@ def _workspace_violations(root: PathLike[str], tracked: Sequence[str]) -> list[s
         if relative in _WORKSPACE_NAMING_FILES:
             continue
         path = base / relative
+        if path.is_symlink():
+            target = readlink(path)
+            if WORKSPACE_REFERENCE in target:
+                violations.append(f"{relative}:1: links to `{target}`")
         if not path.is_file():
             continue
         try:
@@ -160,12 +165,16 @@ def _workspace_violations(root: PathLike[str], tracked: Sequence[str]) -> list[s
 def test_no_tracked_file_points_into_the_private_workspace() -> None:
     """No tracked file points into the gitignored workspace.
 
-    The scan covers every path `git ls-files -z` lists, decoded as UTF-8, and
-    reports each offending file and line. The workspace policy, the two ignore
-    files, and the two contract modules name the folder to govern, exclude, or
-    guard it, so they are exempt.
+    The scan covers every tracked file `git ls-files -z` lists and can read,
+    decoded as UTF-8, and reports each offending file and line. The list must
+    be non-empty, so a root nested under a worktree that does not track it
+    cannot pass silently. The workspace policy, the two ignore files, and the
+    two contract modules name the folder to govern, exclude, or guard it, so
+    they are exempt.
     """
-    offenders = _workspace_violations(REPO_ROOT, _tracked_files(REPO_ROOT))
+    tracked = _tracked_files(REPO_ROOT)
+    assert tracked, f"{REPO_ROOT}: git tracks no files here"
+    offenders = _workspace_violations(REPO_ROOT, tracked)
     assert not offenders, (
         f"these tracked file lines point into the workspace: {offenders}"
     )
@@ -188,6 +197,18 @@ def test_a_tracked_python_file_pointing_into_the_workspace_is_reported(
         test_no_tracked_file_points_into_the_private_workspace()
     fixture.write_text("POINTER = None\n", encoding="UTF-8")
     test_no_tracked_file_points_into_the_private_workspace()
+
+
+def test_a_tracked_symlink_pointing_into_the_workspace_is_reported(
+    tmp_path: PathLike[str],
+) -> None:
+    """A symlink to the workspace is reported even when its file is absent."""
+    root = Path(tmp_path)
+    link = root / "probe-link"
+    link.symlink_to(".agents/workspace/note.md")
+    assert _workspace_violations(root, ["probe-link"]) == [
+        "probe-link:1: links to `.agents/workspace/note.md`"
+    ]
 
 
 def test_the_workspace_scan_skips_undecodable_bytes(
