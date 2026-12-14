@@ -343,12 +343,11 @@ def _span_names_a_path(span: str) -> bool:
 def _resolves(document: Path, token: str) -> bool:
     """Report whether ``token`` names a path that exists.
 
-    A target that begins with a parent-directory segment is resolved against
-    the document's own directory alone, so its depth is the document's to get
-    right. A target without one resolves against that directory and against
-    the repository root, so a link written from a nested skill and a path
-    quoted the way a reader would type it both count; a target beginning with
-    ``./`` is one of those, and the document's directory decides it.
+    A target that begins with ``../`` is resolved against the document's own
+    directory alone, so its depth is the document's to get right. Any other
+    target is resolved against that directory and against the repository
+    root, so a link written from a nested skill and a path quoted the way a
+    reader would type it both count.
     """
     target = token.partition("::")[0].partition("#")[0]
     if not target:

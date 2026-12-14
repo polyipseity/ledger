@@ -17,6 +17,7 @@ import pytest
 from anyio import Path, get_cancelled_exc_class
 
 from scripts import clopen
+from scripts.format import _sort_props
 
 from ..test_utils import RunModuleHelper
 
@@ -118,6 +119,59 @@ async def test_clopen_happy_path(
     assert "clopen:" in alt_open_line
     assert "time: 00:00:00" in alt_open_line
     assert "timezone: UTC+08:00" in alt_open_line
+
+
+@pytest.mark.anyio
+async def test_close_tags_match_the_formatter_ordering(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every boundary line close writes already has the formatter's tag order."""
+    ledger: Path = Path(tmp_path) / "ledger"
+    await (ledger / "2026-02").mkdir(parents=True)
+    await (ledger / "2026-03").mkdir(parents=True)
+    old_j: Path = ledger / "2026-02" / "self.journal"
+    new_j: Path = ledger / "2026-03" / "self.journal"
+    await old_j.write_text('include "preludes/self.journal"\n')
+    await new_j.write_text('include "preludes/self.journal"\n')
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
+
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
+        """Return boundary lines whose tags begin unsorted."""
+        closing = (
+            "2026-02-28 closing balances  ; timezone: UTC+08:00, time: 12:00:00\n"
+            "    assets:bank  100.00 HKD = 100.00 HKD"
+        )
+        opening = (
+            "2026-03-01 opening balances  ; timezone: UTC+08:00, clopen:\n"
+            "    assets:bank  100.00 HKD = 100.00 HKD"
+        )
+        return (f"{closing}\n\n{opening}\n", "", 0)
+
+    monkeypatch.setattr(clopen, "run_hledger", fake_run_hledger)
+
+    args = clopen.Arguments(command="close", period="2026-02")
+    assert await clopen.main(args) == 0
+
+    closing_line = next(
+        line
+        for line in (await old_j.read_text()).splitlines()
+        if line.startswith("2026-02-28")
+    )
+    opening_line = next(
+        line
+        for line in (await new_j.read_text()).splitlines()
+        if line.startswith("2026-03-01")
+    )
+    assert closing_line == (
+        "2026-02-28 closing balances  ; clopen: , time: 23:59:59, timezone: UTC+08:00"
+    )
+    assert opening_line == (
+        "2026-03-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00"
+    )
+    assert _sort_props(closing_line) == closing_line
+    assert _sort_props(opening_line) == opening_line
 
 
 @pytest.mark.anyio

@@ -89,6 +89,7 @@ from anyio import Path, get_cancelled_exc_class, to_thread
 from asyncer import runnify
 from pydantic import BaseModel, ConfigDict, RootModel, ValidationError
 
+from .format import _sort_props
 from .utils.cache import JournalRunContext
 from .utils.files import file_update_if_changed, get_ledger_folder, get_script_folder
 from .utils.hledger import MONTH_PATTERN, HledgerRunError, first_line, run_hledger
@@ -460,7 +461,8 @@ async def _process_journal(journal: PathLike[str]) -> None:
 
         The tags we care about are ``clopen:``, ``time: <time_tag>`` and
         ``timezone: UTC+08:00``.  They are appended to any existing comment
-        and then sorted alphabetically by key so the output is deterministic.
+        and then ordered by :func:`scripts.format._sort_props`, so a written
+        line already passes the formatter's check.
         """
         lines = tx.splitlines()
         if not lines:
@@ -471,29 +473,14 @@ async def _process_journal(journal: PathLike[str]) -> None:
             comment = comment.strip()
         else:
             code, comment = first, ""
-        parts = [p.strip() for p in comment.split(",") if p.strip()]
-        # add or overwrite clopen/time/timezone
-        tags: dict[str, str] = {
-            "clopen": "",
-            "time": time_tag,
-            "timezone": "UTC+08:00",
-        }
-        # remove existing occurrences of those keys
-        new_parts: list[str] = []
-        for part in parts:
-            key = part.split(":", 1)[0].strip()
-            if key in tags:
-                continue
-            new_parts.append(part)
-        # add canonical tags
-        for k, v in tags.items():
-            if v == "":
-                new_parts.append(f"{k}:")
-            else:
-                new_parts.append(f"{k}: {v}")
-        # sort by key
-        new_parts.sort(key=lambda x: x.split(":", 1)[0].strip())
-        lines[0] = f"{code}  ; {', '.join(new_parts)}"
+        replaced = {"clopen", "time", "timezone"}
+        new_parts = [
+            part
+            for part in (p.strip() for p in comment.split(","))
+            if part and part.split(":", 1)[0].strip() not in replaced
+        ]
+        new_parts.extend(("clopen:", f"time: {time_tag}", "timezone: UTC+08:00"))
+        lines[0] = _sort_props(f"{code}  ; {', '.join(new_parts)}")
         return "\n".join(lines)
 
     closing = _rewrite_date(closing, closing_date)

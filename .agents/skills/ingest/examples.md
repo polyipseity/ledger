@@ -221,7 +221,7 @@ Notes: When a receipt groups multiple zero-priced sub-items under a single base 
 
 Notes: Main dish 24.00 HKD, two zero-priced side items on receipt listed as separate lines but not charged separately. Each item gets explicit posting + tag. Dish code preserved (G.) with Chinese name (鮮蘑菇炒蛋).
 
-#### E. HKUST Ramen Venue with Shared Equity Split (2026-04-17 lunch)
+#### F. HKUST Ramen Venue with Shared Equity Split (2026-04-17 lunch)
 
 ```text
 2026-04-17 (5900542324) 20b484a5-3c01-42f3-875c-e95509b3de22  ; activity: eating, eating: lunch, time: 12:39:07, timezone: UTC+08:00
@@ -235,7 +235,7 @@ Notes: Main dish 24.00 HKD, two zero-priced side items on receipt listed as sepa
 
 Notes: Immediate same-day split with friend. Expense itemized by category (36.50 + 10.00 dining, 4.00 drinks, 0.00 fee). Friend's share recorded as negative `equity:friends:` posting with UUID. Transaction balances to 0.00 HKD via assertion on Octopus posting.
 
-#### F. Saizeriya with Duration (2026-04-18)
+#### G. Saizeriya with Duration (2026-04-18)
 
 ```text
 2026-04-18 (000-966095, 36) Saizeriya  ; activity: eating, duration: PT30M38S, eating: lunch, time: 12:27:18, timezone: UTC+08:00
@@ -399,7 +399,7 @@ E. Receive — WeChat / Alipay (digital receive)
     equity:organizations:ACME-Corp                                -120.00 HKD
 ```
 
-I. Receive — stranger / promotional (use `equity:unknown:strangers`)
+F. Receive — stranger / promotional (use `equity:unknown:strangers`)
 
 ```hledger
 2026-02-17 unknown  ; activity: gift, time: 13:00, timezone: UTC+08:00
@@ -413,7 +413,7 @@ I. Receive — stranger / promotional (use `equity:unknown:strangers`)
     equity:unknown:strangers           -40.00 HKD  ; item: red packet ×2
 ```
 
-F. Group‑split red packet (pool collected & distributed)
+G. Group‑split red packet (pool collected & distributed)
 
 ```hledger
 2026-02-20 Group red-packet pool  ; activity: gift
@@ -423,7 +423,7 @@ F. Group‑split red packet (pool collected & distributed)
 
 (distribute the pool later; settle `equity:friends` entries to reflect distribution)
 
-G. Corporate / organization gift
+H. Corporate / organization gift
 
 ```hledger
 2026-02-20 ACME Corp  ; activity: gift
@@ -433,7 +433,7 @@ G. Corporate / organization gift
 
 Note: if the gift is taxable income, record under `revenues:` instead of `equity:` per tax guidance.
 
-H. Reimbursement / refund treated as gift (settlement, not revenue)
+I. Reimbursement / refund treated as gift (settlement, not revenue)
 
 ```hledger
 2026-02-20 Friend repayment (repay expense)  ; activity: transfer
