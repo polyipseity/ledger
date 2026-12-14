@@ -23,8 +23,9 @@ newest closing must close, and a month after both expects neither, because the
 family has stopped trading there. A month that closes without opening is a
 defect at or before the current month, and a month after the current one must
 carry neither block. The months after both bounds are printed after the defects
-as one ``pending:`` line per family: information, never a defect, and never
-part of the exit code. On top of that presence rule, the boundaries are checked in
+as one ``pending:`` line for each family that has pending months: information,
+never a defect, and never part of the exit code. On top of that presence rule,
+the boundaries are checked in
 content: the opening must sit first in the month and the closing last, every
 closing posting must assert a zero balance, every asset, cash, and liability
 account with a non-zero balance must be zeroed by the closing, and each
@@ -1148,9 +1149,9 @@ async def verify(args: Arguments) -> int:
     The current month is resolved first, then every monthly journal is
     discovered and narrowed by ``args.period`` and ``args.files``. Each defect
     is printed as one ``journal:month: kind: detail`` line, then the months each
-    family expects no boundary from are printed as one ``pending:`` line per
-    family, and only the defects decide the exit code, so a caller sees the
-    whole report even when it fails.
+    family expects no boundary from are printed as one ``pending:`` line for
+    each family that has pending months, and only the defects decide the exit
+    code, so a caller sees the whole report even when it fails.
 
     Raises:
         ValueError: When ``args.period`` is not a ``YYYY-MM`` month, or when a

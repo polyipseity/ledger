@@ -1374,6 +1374,33 @@ async def test_verify_prints_pending_months_after_the_defects(
 
 
 @pytest.mark.anyio
+async def test_verify_prints_pending_months_without_failing(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A report of pending months alone prints them and returns zero."""
+
+    ledger = StdPath(tmp_path) / "ledger"
+    _write_journal(ledger / "2026", "2026-06", _clean_month("2026-06", "0.00"))
+    _write_journal(
+        ledger / "2026",
+        "2026-07",
+        """\
+2026-07-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
+""",
+    )
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
+
+    code = await clopen.verify(clopen.Arguments(command="verify", now="2026-07"))
+
+    assert code == 0
+    assert capsys.readouterr().out == "pending: self.journal: 2026-07\n"
+
+
+@pytest.mark.anyio
 async def test_account_types_failure_reported(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
