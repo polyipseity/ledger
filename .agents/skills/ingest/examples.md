@@ -509,4 +509,93 @@ A card bill paid from the bank clears the liability and carries `activity: repay
 
 Notes: a bank charge, wire fee, or withdrawal fee joins the same entry on `expenses:fees:banking` rather than being folded into the moved amount.
 
+## 12. Import: a card row whose payee is not declared
+
+A card statement exports a CSV, and its row names a payee line no prelude declares:
+
+```text
+posted_on,description,amount,currency,account
+2025-03-04,ANNUAL MEMBERSHIP FEE,-480.00,HKD,card
+```
+
+The row stops rather than guessing; `add-payee` names the target as the declared `bank` and records the alias, and the same row then writes:
+
+```hledger
+2025-03-04 bank  ; ANNUAL MEMBERSHIP FEE, activity: fees, time: 11:02, timezone: UTC+08:00
+    expenses:fees:banking                                              480.00 HKD
+    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093     -480.00 HKD
+```
+
+Notes: the entry takes the declared payee rather than the printed line, because `hledger check payees` under `--strict` rejects a payee the prelude does not declare; the alias is what turns the row into an entry, and a second run of the same export reports it as `no action`.
+
+## 13. Attachments: a photographed receipt with one illegible line
+
+A photograph of a printed receipt is the only source, and its lines read:
+
+```text
+0000.pdf
+
+HAIRCUT        60.00
+WASH           30.00
+??A? ??A?      20.00
+TOTAL         110.00
+```
+
+Two lines keep their printed names, and the third keeps its printed amount alone because its name is not on the page in a form anyone can read:
+
+```hledger
+2025-03-04 ! barbershop  ; scan 0000.pdf, activity: service, time: 11:20, timezone: UTC+08:00
+    expenses:services       60.00 HKD  ; item: haircut
+    expenses:services       30.00 HKD  ; item: wash
+    expenses:services       20.00 HKD
+    assets:cash           -110.00 HKD
+```
+
+Notes: what was left out is the third line's name, which is neither guessed nor dropped — its printed amount still posts, the entry stays pending until the owner names the line, and the header's bare `scan 0000.pdf` note is how the pair find each other again.
+
+## 14. Tags: the order the formatter keeps
+
+A haircut paid in cash prints a date, a clock, and the service, so the header carries four keys and the entry needs no item line:
+
+```hledger
+2025-03-11 barbershop  ; activity: service, service: haircutting, time: 13:47:40, timezone: UTC+08:00
+    expenses:services       60.00 HKD
+    assets:cash            -60.00 HKD
+```
+
+Notes: the keys stand in the order the formatter leaves them — `activity` opens the run and `timezone` closes it, with each extra key slotted alphabetically between — and every name is declared before it is written: `activity`, `time`, and `timezone` by `preludes/index.journal`, `service` by the line `tag service` in `preludes/self.journal`, the main stream's own prelude, while a name outside the two lists fails `hledger check tags`.
+
+## 15. Remove: a duplicate and the report that restores it
+
+A card history prints the 08:12 minibus fare once, and the journal holds that fare twice, so the second block rests on a claim the source never made:
+
+```text
+time   description       amount
+08:12  public light bus   -8.80
+```
+
+```hledger
+2025-03-04 public light bus  ; activity: transport, time: 08:12, timezone: UTC+08:00
+    expenses:transport:minibuses                                             8.80 HKD
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521       -8.80 HKD
+
+2025-03-04 public light bus  ; activity: transport, time: 08:12, timezone: UTC+08:00
+    expenses:transport:minibuses                                             8.80 HKD
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521       -8.80 HKD
+```
+
+The run deletes the second block whole and quotes it back in the report, which is what lets the owner put it back:
+
+```text
+| source | action | date | payee | amount | file | note |
+| --- | --- | --- | --- | --- | --- | --- |
+| card history, row 2 | remove | 2025-03-04 | public light bus | -8.80 HKD | ledger/2025/2025-03/self.journal | duplicate of the entry row 1 produced, which the history prints once |
+
+2025-03-04 public light bus  ; activity: transport, time: 08:12, timezone: UTC+08:00
+    expenses:transport:minibuses                                             8.80 HKD
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521       -8.80 HKD
+```
+
+Notes: only a duplicate and a withdrawn source delete, an incomplete entry being an update and a contradicted amount a correction; the evidence here is the source row printing once, the named journal goes to `uv run --locked -m scripts.check` once the block is gone, and a deletion that moves a generated closing block goes through `migrate` instead.
+
 For additional edge cases and tests, update `./examples.md` and notify maintainers; keep all examples non-confidential and use placeholder UUIDs and randomized IDs. A new worked example is added to the file as it stands, with no separate note beside it.
