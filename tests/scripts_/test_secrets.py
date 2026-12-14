@@ -63,7 +63,7 @@ def _assert_unreachable(out: str, path: Path) -> None:
     assert lines[0] == secrets.PAUSE_LINE, (
         "the pause line must stay first and unchanged"
     )
-    assert lines[1].startswith(f"no daemon at {path}: "), (
+    assert lines[1].startswith(f"daemon at {path} failed: "), (
         "the second line must name the socket path the client tried"
     )
     assert "No such file or directory" in lines[1], (

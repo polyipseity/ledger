@@ -134,8 +134,8 @@ def _send(
     """Send one newline-terminated request and print the daemon's answer.
 
     A failed connection prints the pause line and, below it, the socket path the
-    client tried together with the OS error, so a client and a daemon started on
-    another path are visible instead of guessed at.
+    client tried together with the OS error, so a client and a daemon that
+    disagree about the path are visible instead of guessed at.
     """
     stream = sys.stdout if out is None else out
     address = secretsd.socket_path() if path is None else path
@@ -151,7 +151,7 @@ def _send(
                 raw += chunk
     except OSError as exc:
         print(PAUSE_LINE, file=stream)
-        print(f"no daemon at {fspath(address)}: {exc}", file=stream)
+        print(f"daemon at {fspath(address)} failed: {exc}", file=stream)
         return 3
     response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
     if response.error == "locked":

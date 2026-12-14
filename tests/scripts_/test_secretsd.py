@@ -5,6 +5,7 @@ value; responses are checked through the daemon's JSON line protocol.
 """
 
 import socket as socket_module
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from json import dumps
@@ -656,10 +657,16 @@ def test_a_changed_tmpdir_does_not_move_the_socket(
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     cache = Path(tmp_path) / "cache"
     monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
+    # A fresh process starts with no cached temp directory, so clear it each time.
     sandbox_tmp = Path(tmp_path) / "sandbox-tmp"
+    owner_tmp = Path(tmp_path) / "owner-tmp"
+    sandbox_tmp.mkdir()
+    owner_tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", None)
     monkeypatch.setenv("TMPDIR", fspath(sandbox_tmp))
     sandboxed = secretsd.socket_path()
-    monkeypatch.setenv("TMPDIR", fspath(Path(tmp_path) / "owner-tmp"))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    monkeypatch.setenv("TMPDIR", fspath(owner_tmp))
     owner = secretsd.socket_path()
     assert owner == sandboxed, "a changed TMPDIR must not move the socket"
     assert owner == cache / "ledger" / "secrets.sock", (
@@ -685,10 +692,10 @@ def test_fresh_socket_is_created_private(
         assert socket_mode == 0o600, "socket mode should be 0600"
 
 
-def test_serve_creates_the_missing_socket_directory(
+def test_serve_creates_the_missing_fallback_directory(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A socket path whose parent directory is absent still serves."""
+    """A fallback socket whose cache directory is absent still serves."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
@@ -696,15 +703,64 @@ def test_serve_creates_the_missing_socket_directory(
     runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
 
     with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
-        path = Path(socket_dir) / "absent" / "s.sock"
+        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+        monkeypatch.setenv("XDG_CACHE_HOME", fspath(Path(socket_dir) / "cache"))
+        path = secretsd.socket_path()
         assert not path.parent.exists(), "the fixture must start without the directory"
         daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
         try:
             status = daemon.request(secretsd.Request(op="status"))
-            assert status.ok is True, "a missing directory must not stop the daemon"
+            assert status.ok is True, (
+                "a missing cache directory must not stop the daemon"
+            )
             assert path.is_socket(), "the daemon must bind inside the created directory"
         finally:
             daemon.close()
+
+
+def test_serve_leaves_a_runtime_directory_path_to_fail_at_bind(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path outside the fallback is never created, so a broken runtime path is loud."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+        monkeypatch.setenv("XDG_CACHE_HOME", fspath(Path(socket_dir) / "cache"))
+        absent = Path(socket_dir) / "absent"
+        with pytest.raises(OSError, match="No such file or directory"):
+            secretsd.serve(
+                path=absent / "s.sock", file=file, runner=runner, clock=clock
+            )
+        assert not absent.exists(), "a refused start must leave no directory behind"
+
+
+def test_a_refused_start_creates_no_fallback_directory(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A decrypt that fails does so before the fallback directory is made."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+
+    def failing(args: list[str], input: str | None = None) -> str:
+        """Raise what sops reports when it cannot decrypt the mapping."""
+        raise CalledProcessError(1, ["injected-marker"])
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+        cache = Path(socket_dir) / "cache"
+        monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
+        with pytest.raises(CalledProcessError):
+            secretsd.serve(
+                path=secretsd.socket_path(), file=file, runner=failing, clock=clock
+            )
+        assert not cache.exists(), "a failed decrypt must leave no directory behind"
 
 
 def test_a_request_key_must_be_a_uuid() -> None:

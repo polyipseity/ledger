@@ -132,21 +132,26 @@ class _State:
     locked: bool = False
 
 
+def _fallback_socket_path() -> Path:
+    """Return the per-user cache socket path, used when no runtime directory is set."""
+    cache = os.environ.get("XDG_CACHE_HOME")
+    base = Path(cache) if cache else Path.home() / ".cache"
+    return base / "ledger" / "secrets.sock"
+
+
 def socket_path() -> Path:
     """Return the socket path, preferring the owner's runtime directory.
 
     ``XDG_RUNTIME_DIR`` comes first because the OS creates that directory per
-    login and removes it afterwards. The fallback is the user's cache directory,
-    which belongs to that user alone and does not move with ``TMPDIR``, so a
-    client and a daemon started in different shells, working directories, or
-    sandboxes still compute one path.
+    login and removes it afterwards. The cache directory is the fallback because
+    it is stable for one user and does not move with ``TMPDIR``, which rules out
+    a client inside a sandbox and a daemon outside it computing two paths; any
+    other mismatch between the two is printed by the client that cannot connect.
     """
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime:
         return Path(runtime) / "ledger-secrets.sock"
-    cache = os.environ.get("XDG_CACHE_HOME")
-    base = Path(cache) if cache else Path.home() / ".cache"
-    return base / "ledger" / "secrets.sock"
+    return _fallback_socket_path()
 
 
 def _decrypt(runner: Callable[..., str], file: str) -> dict[str, str]:
@@ -300,12 +305,12 @@ def serve(
 ) -> None:
     """Decrypt once, then serve bounded reads and owner-mediated writes.
 
-    The socket's parent directory is created before anything else, so a path
-    whose directory is absent cannot kill the daemon at bind time.
+    A missing socket directory is created only for the fallback path, and only
+    after the decrypt succeeds, so a broken ``XDG_RUNTIME_DIR`` still fails
+    loudly at bind and a start that refuses leaves no directory behind.
     """
     file_name = fspath(file)
     socket_file = Path(fspath(path))
-    socket_file.parent.mkdir(parents=True, exist_ok=True)
     started = clock()
     state = _State(
         values=_decrypt(runner, file_name),
@@ -313,6 +318,8 @@ def serve(
         started=started,
         touched=started,
     )
+    if socket_file == _fallback_socket_path():
+        socket_file.parent.mkdir(parents=True, exist_ok=True)
     _remove_stale_socket(socket_file)
 
     class Handler(BaseRequestHandler):
