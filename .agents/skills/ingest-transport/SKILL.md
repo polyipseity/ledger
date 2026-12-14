@@ -1,6 +1,6 @@
 ---
 name: ingest-transport
-description: Rules for transcribing fares, tolls, and transit reward accruals into hledger — mode accounts, the accrual pair, and the cases that carry no duration.
+description: Rules for transcribing fares, tolls, and transit reward accruals into hledger — mode accounts, the accrual pairs, and the cases that carry no duration.
 ---
 
 # ingest-transport
