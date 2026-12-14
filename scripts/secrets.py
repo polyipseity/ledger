@@ -69,7 +69,7 @@ def _run_sops(args: list[str], input: str | None = None) -> str:
 
 
 def _print_error(message: str) -> None:
-    """Write one error line to stderr."""
+    """Write an `error:` line to stderr, whether the message is one line or several."""
     print(f"error: {message}", file=sys.stderr)
 
 

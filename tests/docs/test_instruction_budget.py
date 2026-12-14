@@ -91,12 +91,14 @@ def test_the_instruction_tree_stays_inside_the_budget() -> None:
     )
 
 
-def test_no_tracked_file_links_the_private_workspace() -> None:
-    """A tracked document never points into the gitignored workspace.
+def test_no_document_links_the_private_workspace() -> None:
+    """A scanned document never points into the gitignored workspace.
 
-    The scan covers the tracked documents it names — `AGENTS.md`, `README.md`,
-    and every markdown file under `.agents/` outside the workspace itself — and
-    it exempts the workspace policy, which has to name the folder it governs.
+    The scan covers the document set `_path_documents()` returns — `AGENTS.md`,
+    `README.md`, and every markdown file under `.agents/` outside the workspace
+    itself — and it exempts the workspace policy, which has to name the folder
+    it governs. The workspace policy binds every tracked file, while this guard
+    covers documents only.
     """
     sources = _path_documents()
     policy = REPO_ROOT / ".agents" / "instructions" / "workspace.instructions.md"

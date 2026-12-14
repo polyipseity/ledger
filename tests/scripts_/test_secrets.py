@@ -213,7 +213,7 @@ def test_a_mapping_that_cannot_be_read_exits_three(
             captured = capsys.readouterr()
             assert captured.out == ""
             assert captured.err.startswith("error: "), (
-                "the failure must print one error line"
+                "the failure must print an `error:` line"
             )
 
 
@@ -419,7 +419,7 @@ def test_a_mapping_that_cannot_be_decrypted_exits_three(
     captured = capsys.readouterr()
     assert captured.out == f"{secrets.PAUSE_LINE}\n"
     assert "injected-marker" in captured.err, "the monkeypatch must reach the runner"
-    assert captured.err.startswith("error: "), "the failure must print one error line"
+    assert captured.err.startswith("error: "), "the failure must print an `error:` line"
     assert captured.err.count("\n") == 1, "a traceback would print more"
 
 

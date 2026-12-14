@@ -14,6 +14,7 @@ dependencies = [
   "asyncer>=0.0.18",
   "pydantic>=2.13.4",
   "pydantic-yaml>=1.7.0",
+  "ruamel-yaml>=0.18.17",
 ]
 
 [project.optional-dependencies]
