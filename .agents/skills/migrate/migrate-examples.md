@@ -24,7 +24,7 @@ Two boundaries in the shape the tool writes them, and one month whose closing we
 
 ## A missing closing
 
-The same December journal, holding those three balances and no boundary, verifies as `missing_closing` only while a later month's closing sets the family's closing bound; a December that is the newest closing in its family is reported under `pending:` instead (`./SKILL.md` §Journal families). While the bound reaches December, it verifies as:
+The same December journal, holding those three balances and no boundary, verifies as `missing_closing` only while a later month's closing sets the family's closing bound; a December after both of the family's bounds is reported under `pending:` instead (`./SKILL.md` §Journal families). While the bound reaches December, it verifies as:
 
 ```text
 ledger/2025/2025-12/self.journal:2025-12: missing_closing: no closing balances transaction
