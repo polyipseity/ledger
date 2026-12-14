@@ -1082,9 +1082,10 @@ def test_transaction_format_posts_every_debit_before_every_credit() -> None:
 
     The rule is prose, and prose drifts: this reads the blocks that illustrate
     it, so a block rewritten in the other order fails rather than teaches it. A
-    debit is the positive amount the canon states and a credit the negative one,
-    and a block with one sign only is skipped because it cannot show the order.
-    A run that skipped every block fails rather than passing with nothing read.
+    debit is the positive amount and a credit the negative one throughout the
+    section's blocks, and a block with one sign only is skipped because it
+    cannot show the order. A run that skipped every block fails rather than
+    passing with nothing read.
     """
     canon = AGENTS_DIR / "instructions" / "transaction-format.instructions.md"
     section = _read(canon).split("## Posting order", 1)[1]
@@ -1100,7 +1101,7 @@ def test_transaction_format_posts_every_debit_before_every_credit() -> None:
         if len(set(signs)) < 2:
             continue
         checked += 1
-        if signs.index(True) < signs.index(False):
+        if signs != sorted(signs):
             offenders.append(block.group("body"))
     assert checked, f"{_relative(canon)}: no worked block shows the posting order"
     assert not offenders, f"these blocks post a credit before a debit: {offenders}"
