@@ -56,6 +56,21 @@ def _wire(op: str, key: str | None, value: str | None) -> bytes:
     return (line + "\n").encode("utf-8")
 
 
+def _assert_unreachable(out: str, path: Path) -> None:
+    """Assert the pause line and one line naming ``path`` with the OS error."""
+    lines = out.splitlines()
+    assert len(lines) == 2, "an unreachable daemon prints the pause line and one more"
+    assert lines[0] == secrets.PAUSE_LINE, (
+        "the pause line must stay first and unchanged"
+    )
+    assert lines[1].startswith(f"no daemon at {path}: "), (
+        "the second line must name the socket path the client tried"
+    )
+    assert "No such file or directory" in lines[1], (
+        "the second line must carry the OS error"
+    )
+
+
 class FakeDaemon:
     """Answer one canned response for each connection and record requests."""
 
@@ -296,16 +311,28 @@ def test_locked_response_exits_four_with_exact_line(
             assert captured.err == ""
 
 
-def test_absent_daemon_exits_three_with_pause_line(
+def test_absent_daemon_exits_three_with_pause_line_and_path(
     tmp_path: PathLike[str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A socket that cannot be reached is an IO failure with code 3 and one pause line."""
-    monkeypatch.setattr(secretsd, "socket_path", lambda: Path(tmp_path) / "absent")
+    """A socket that cannot be reached prints the pause line and the path it tried."""
+    absent = Path(tmp_path) / "absent"
+    monkeypatch.setattr(secretsd, "socket_path", lambda: absent)
     assert secrets.get_main(FIRST_KEY) == 3
     captured = capsys.readouterr()
-    assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    _assert_unreachable(captured.out, absent)
+    assert captured.err == ""
+
+
+def test_status_reports_an_unreachable_daemon_with_its_path(
+    tmp_path: PathLike[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Status names the socket it could not reach and keeps exit code 3."""
+    absent = Path(tmp_path) / "absent"
+    assert secrets.status_main(path=absent) == 3
+    captured = capsys.readouterr()
+    _assert_unreachable(captured.out, absent)
     assert captured.err == ""
 
 

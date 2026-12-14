@@ -8,7 +8,8 @@ owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
 identity themselves. A missing socket exits 3, and so does a mapping that cannot
 be read or parsed; a locked daemon exits 4. A missing socket, a locked daemon,
 and a mapping that keeps the daemon from starting all print the same pause line,
-which tells the agent to wait for the owner.
+which tells the agent to wait for the owner; a missing socket follows it with the
+path it tried and the OS error.
 """
 
 import re
@@ -130,7 +131,12 @@ def _send(
     path: PathLike[str] | None = None,
     out: TextIO | None = None,
 ) -> int:
-    """Send one newline-terminated request and print the daemon's answer."""
+    """Send one newline-terminated request and print the daemon's answer.
+
+    A failed connection prints the pause line and, below it, the socket path the
+    client tried together with the OS error, so a client and a daemon started on
+    another path are visible instead of guessed at.
+    """
     stream = sys.stdout if out is None else out
     address = secretsd.socket_path() if path is None else path
     try:
@@ -143,8 +149,9 @@ def _send(
                 if not chunk:
                     raise ConnectionError("daemon closed the connection")
                 raw += chunk
-    except OSError:
+    except OSError as exc:
         print(PAUSE_LINE, file=stream)
+        print(f"no daemon at {fspath(address)}: {exc}", file=stream)
         return 3
     response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
     if response.error == "locked":
@@ -206,7 +213,11 @@ def unset_main(
 
 
 def status_main(*, path: PathLike[str] | None = None, out: TextIO | None = None) -> int:
-    """Print the daemon's own unlock status."""
+    """Print the daemon's own unlock status.
+
+    An unreachable daemon exits 3 through :func:`_send`, which names the socket
+    path it tried and the OS error beside the pause line.
+    """
     return _send(secretsd.Request(op="status"), path=path, out=out)
 
 

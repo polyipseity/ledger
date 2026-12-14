@@ -133,11 +133,20 @@ class _State:
 
 
 def socket_path() -> Path:
-    """Return the socket path, preferring the owner's runtime directory."""
+    """Return the socket path, preferring the owner's runtime directory.
+
+    ``XDG_RUNTIME_DIR`` comes first because the OS creates that directory per
+    login and removes it afterwards. The fallback is the user's cache directory,
+    which belongs to that user alone and does not move with ``TMPDIR``, so a
+    client and a daemon started in different shells, working directories, or
+    sandboxes still compute one path.
+    """
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime:
         return Path(runtime) / "ledger-secrets.sock"
-    return Path(__file__).parent / "utils" / "__pycache__" / "secrets.sock"
+    cache = os.environ.get("XDG_CACHE_HOME")
+    base = Path(cache) if cache else Path.home() / ".cache"
+    return base / "ledger" / "secrets.sock"
 
 
 def _decrypt(runner: Callable[..., str], file: str) -> dict[str, str]:
@@ -289,9 +298,14 @@ def serve(
     idle: float = 600,
     hard: float = 7200,
 ) -> None:
-    """Decrypt once, then serve bounded reads and owner-mediated writes."""
+    """Decrypt once, then serve bounded reads and owner-mediated writes.
+
+    The socket's parent directory is created before anything else, so a path
+    whose directory is absent cannot kill the daemon at bind time.
+    """
     file_name = fspath(file)
     socket_file = Path(fspath(path))
+    socket_file.parent.mkdir(parents=True, exist_ok=True)
     started = clock()
     state = _State(
         values=_decrypt(runner, file_name),

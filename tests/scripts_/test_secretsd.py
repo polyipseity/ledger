@@ -623,12 +623,48 @@ def test_socket_path_uses_runtime_directory_when_set(
 
 
 def test_socket_path_falls_back_to_the_cache_directory(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without XDG_RUNTIME_DIR the socket sits beside the cache files."""
+    """Without XDG_RUNTIME_DIR the socket sits under the cache directory."""
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    expected = Path(secretsd.__file__).parent / "utils" / "__pycache__" / "secrets.sock"
-    assert secretsd.socket_path() == expected
+    cache = Path(tmp_path) / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
+    path = secretsd.socket_path()
+    assert path == cache / "ledger" / "secrets.sock", (
+        "the fallback must live in the cache directory"
+    )
+    assert "__pycache__" not in path.parts, (
+        "a directory tooling empties must not hold the socket"
+    )
+
+
+def test_socket_path_falls_back_to_the_home_cache(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unset XDG_CACHE_HOME falls back to ~/.cache, so the path stays per-user."""
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    home = Path(tmp_path) / "home"
+    monkeypatch.setenv("HOME", fspath(home))
+    assert secretsd.socket_path() == home / ".cache" / "ledger" / "secrets.sock"
+
+
+def test_a_changed_tmpdir_does_not_move_the_socket(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TMPDIR must not move the fallback, so a sandboxed client agrees with the owner."""
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    cache = Path(tmp_path) / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
+    sandbox_tmp = Path(tmp_path) / "sandbox-tmp"
+    monkeypatch.setenv("TMPDIR", fspath(sandbox_tmp))
+    sandboxed = secretsd.socket_path()
+    monkeypatch.setenv("TMPDIR", fspath(Path(tmp_path) / "owner-tmp"))
+    owner = secretsd.socket_path()
+    assert owner == sandboxed, "a changed TMPDIR must not move the socket"
+    assert owner == cache / "ledger" / "secrets.sock", (
+        "the socket must sit in the cache directory, not a temp directory"
+    )
 
 
 def test_fresh_socket_is_created_private(
@@ -647,6 +683,28 @@ def test_fresh_socket_is_created_private(
         assert daemon.path.is_socket(), "daemon should create a unix socket file"
         socket_mode = S_IMODE(daemon.path.stat().st_mode)
         assert socket_mode == 0o600, "socket mode should be 0600"
+
+
+def test_serve_creates_the_missing_socket_directory(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A socket path whose parent directory is absent still serves."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        path = Path(socket_dir) / "absent" / "s.sock"
+        assert not path.parent.exists(), "the fixture must start without the directory"
+        daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+        try:
+            status = daemon.request(secretsd.Request(op="status"))
+            assert status.ok is True, "a missing directory must not stop the daemon"
+            assert path.is_socket(), "the daemon must bind inside the created directory"
+        finally:
+            daemon.close()
 
 
 def test_a_request_key_must_be_a_uuid() -> None:
