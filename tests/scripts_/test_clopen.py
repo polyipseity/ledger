@@ -17,7 +17,7 @@ import pytest
 from anyio import Path, get_cancelled_exc_class
 
 from scripts import clopen
-from scripts.format import _sort_props
+from scripts.format import sort_props
 
 from ..test_utils import RunModuleHelper
 
@@ -140,7 +140,8 @@ async def test_close_tags_match_the_formatter_ordering(
     ) -> tuple[str, str, int]:
         """Return boundary lines whose tags begin unsorted."""
         closing = (
-            "2026-02-28 closing balances  ; timezone: UTC+08:00, time: 12:00:00\n"
+            "2026-02-28 closing balances  ; timezone: UTC+08:00, activity:gift, "
+            "time: 12:00:00\n"
             "    assets:bank  100.00 HKD = 100.00 HKD"
         )
         opening = (
@@ -165,13 +166,14 @@ async def test_close_tags_match_the_formatter_ordering(
         if line.startswith("2026-03-01")
     )
     assert closing_line == (
-        "2026-02-28 closing balances  ; clopen: , time: 23:59:59, timezone: UTC+08:00"
+        "2026-02-28 closing balances  ; activity: gift, clopen: , "
+        "time: 23:59:59, timezone: UTC+08:00"
     )
     assert opening_line == (
         "2026-03-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00"
     )
-    assert _sort_props(closing_line) == closing_line
-    assert _sort_props(opening_line) == opening_line
+    assert sort_props(closing_line) == closing_line
+    assert sort_props(opening_line) == opening_line
 
 
 @pytest.mark.anyio

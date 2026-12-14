@@ -89,7 +89,7 @@ from anyio import Path, get_cancelled_exc_class, to_thread
 from asyncer import runnify
 from pydantic import BaseModel, ConfigDict, RootModel, ValidationError
 
-from .format import _sort_props
+from .format import sort_props
 from .utils.cache import JournalRunContext
 from .utils.files import file_update_if_changed, get_ledger_folder, get_script_folder
 from .utils.hledger import MONTH_PATTERN, HledgerRunError, first_line, run_hledger
@@ -461,7 +461,7 @@ async def _process_journal(journal: PathLike[str]) -> None:
 
         The tags we care about are ``clopen:``, ``time: <time_tag>`` and
         ``timezone: UTC+08:00``.  They are appended to any existing comment
-        and then ordered by :func:`scripts.format._sort_props`, so a written
+        and then ordered by :func:`scripts.format.sort_props`, so a written
         line already passes the formatter's check.
         """
         lines = tx.splitlines()
@@ -480,7 +480,7 @@ async def _process_journal(journal: PathLike[str]) -> None:
             if part and part.split(":", 1)[0].strip() not in replaced
         ]
         new_parts.extend(("clopen:", f"time: {time_tag}", "timezone: UTC+08:00"))
-        lines[0] = _sort_props(f"{code}  ; {', '.join(new_parts)}")
+        lines[0] = sort_props(f"{code}  ; {', '.join(new_parts)}")
         return "\n".join(lines)
 
     closing = _rewrite_date(closing, closing_date)
