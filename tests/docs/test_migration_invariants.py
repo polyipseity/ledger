@@ -22,9 +22,9 @@ SKIP_REASON = (
     "`uv run --locked -m scripts.clopen verify` still reports defects, the "
     "repair waits on the owner fixing the transactions those defects sit in, "
     "and `.agents/skills/migrate/SKILL.md` holds the procedure. "
-    "A clean report does not prove every month is closed, because a family "
-    "that closes one month and only opens the months after it reports "
-    "nothing. "
+    "A clean report does not prove every month is closed, because a month "
+    "after both of a family's bounds expects neither block and is listed as "
+    "pending instead of reported. "
     "Remove this skip only after that command reports no defects."
 )
 
@@ -38,12 +38,14 @@ async def test_repository_boundary_chain_is_complete() -> None:
     ``--now`` is omitted, and the journals are the ones ``verify`` discovers, so
     this test cannot disagree with ``scripts.clopen verify``. Any defect
     fails the test with the same ``journal:month: kind: detail`` lines the
-    command prints.
+    command prints; the pending months the command reports are information and
+    fail nothing.
     """
     journals = await find_monthly_journals(get_ledger_folder(), None)
-    defects = await verify_family(journals, resolve_now_month(None))
-    report = "\n".join(
+    report = await verify_family(journals, resolve_now_month(None))
+    defects = report.defects
+    listing = "\n".join(
         f"{defect.journal}:{defect.month}: {defect.kind}: {defect.detail}"
         for defect in defects
     )
-    assert not defects, f"{len(defects)} boundary defect(s):\n{report}"
+    assert not defects, f"{len(defects)} boundary defect(s):\n{listing}"

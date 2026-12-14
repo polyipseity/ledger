@@ -30,7 +30,7 @@ The hooks do overlapping work — a pre-commit pass formats and type-checks, a p
 
 CI (`.github/workflows/ci.yml`) runs `bun install --frozen-lockfile --ignore-scripts` and `uv sync --locked`, so the `prepare` script that installs the hooks does not run there, and it installs the hledger binary in its own step before `bun run test` and the `bun run check` that `bun run build` chains.
 
-One pytest case is skipped on purpose: `test_repository_boundary_chain_is_complete`. `uv run --locked -m scripts.clopen verify` reports every boundary defect it finds, and the count moves as months are added. Keep the skip until migration is finished and the verifier reports no defects, though a clean report does not prove every month is closed: a family that closes one month and only opens the months after it reports nothing. The owner must remove the skip then; the skip is not a CI gate. Remove this paragraph with the skip.
+One pytest case is skipped on purpose: `test_repository_boundary_chain_is_complete`. `uv run --locked -m scripts.clopen verify` reports every boundary defect it finds, and the count moves as months are added. Keep the skip until migration is finished and the verifier reports no defects, though a clean report does not prove every month is closed: a month after both of a family's newest boundaries expects neither block, and the verifier lists those months as `pending:` lines instead of defects. The owner must remove the skip then; the skip is not a CI gate. Remove this paragraph with the skip.
 
 [`AGENTS.md`](AGENTS.md) holds the full command table, one row per task, with guidance on when to reach for each.
 
