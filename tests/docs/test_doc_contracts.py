@@ -1039,3 +1039,68 @@ def test_a_missing_parent_pointer_is_reported(
     assert _path_violations(document) == [
         "skill/probe.md: `../nowhere/missing.md` names no path"
     ]
+
+
+"""The fence that opens a worked block in the transaction-format canon."""
+_HLEDGER_BLOCK = re.compile(r"```hledger\n(?P<body>.*?)```", re.DOTALL)
+
+"""The gap between a posting's account and its amount: two spaces or more.
+
+The canon mandates the gap and lets an account hold a single space, as
+`assets:banks:<bank-uuid>:HKD savings` does, so the gap separates the fields
+and the spaces inside an account do not.
+"""
+_POSTING_GAP = re.compile(r"\s{2,}")
+
+"""What an amount begins with: a sign or a digit."""
+_AMOUNT_START = re.compile(r"[-+]?\d")
+
+
+def _posting_amount(line: str) -> str | None:
+    """Return one posting's amount, or ``None`` when the line states none.
+
+    A posting is a four-space-indented line whose account and amount sit across
+    the two-space gap the canon mandates, and a second field that begins with
+    neither a sign nor a digit states no amount this guard can read: a
+    parenthesized negative and a sign set off by a space are both read that way.
+    A posting that states no amount is left out because hledger infers the
+    balancing one, so its sign is inferred with it and the block's other
+    postings still decide the order; a block of amountless postings alone is
+    skipped as one sign only, the rule that skips any block showing one sign.
+    """
+    if not line.startswith("    "):
+        return None
+    fields = _POSTING_GAP.split(line.strip(), maxsplit=1)
+    if len(fields) < 2:
+        return None
+    amount = fields[1].split()[0]
+    return amount if _AMOUNT_START.match(amount) else None
+
+
+def test_transaction_format_posts_every_debit_before_every_credit() -> None:
+    """Assert each worked block in the posting-order section runs debits first.
+
+    The rule is prose, and prose drifts: this reads the blocks that illustrate
+    it, so a block rewritten in the other order fails rather than teaches it. A
+    debit is the positive amount the canon states and a credit the negative one,
+    and a block with one sign only is skipped because it cannot show the order.
+    A run that skipped every block fails rather than passing with nothing read.
+    """
+    canon = AGENTS_DIR / "instructions" / "transaction-format.instructions.md"
+    section = _read(canon).split("## Posting order", 1)[1]
+    offenders: list[str] = []
+    checked = 0
+    for block in _HLEDGER_BLOCK.finditer(section):
+        amounts = [
+            amount
+            for line in block.group("body").splitlines()
+            if (amount := _posting_amount(line)) is not None
+        ]
+        signs = [amount.startswith("-") for amount in amounts]
+        if len(set(signs)) < 2:
+            continue
+        checked += 1
+        if signs.index(True) < signs.index(False):
+            offenders.append(block.group("body"))
+    assert checked, f"{_relative(canon)}: no worked block shows the posting order"
+    assert not offenders, f"these blocks post a credit before a debit: {offenders}"
