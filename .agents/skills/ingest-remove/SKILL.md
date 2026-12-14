@@ -24,7 +24,7 @@ An entry duplicates one already booked, sits in a month the source's date does n
 ## Procedure
 
 1. State the entry, the condition it meets, and the evidence — the dependants of rule 3 walked, with a boundary case routed to `../migrate/SKILL.md` — then wait for the owner.
-2. Delete the block and nothing else, run the checks of rule 6, then report the block verbatim with their outcome; `../ingest/examples.md` has no removal block, so the shape comes from this skill's own rules.
+2. Delete the block and nothing else, run the checks of rule 6, then report the block verbatim with their outcome; `../ingest/examples.md` §15 carries a removal block and the report's shape.
 
 ## Worked example
 

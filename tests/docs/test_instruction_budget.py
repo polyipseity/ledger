@@ -33,8 +33,8 @@ PRETTIER_IGNORE = REPO_ROOT / ".prettierignore"
 """The line both ignore files carry so the workspace is ignored as a directory."""
 WORKSPACE_IGNORE_LINE = "/.agents/workspace/"
 
-"""The path prefix that points into the private workspace."""
-WORKSPACE_REFERENCE = ".agents/workspace/"
+"""The path that points into the private workspace."""
+WORKSPACE_REFERENCE = ".agents/workspace"
 
 """Tracked files that must name the workspace to govern, exclude, or guard it."""
 _WORKSPACE_NAMING_FILES = frozenset(
@@ -42,6 +42,7 @@ _WORKSPACE_NAMING_FILES = frozenset(
         ".agents/instructions/workspace.instructions.md",
         ".gitignore",
         ".prettierignore",
+        "pyproject.toml",
         "tests/docs/test_doc_contracts.py",
         "tests/docs/test_instruction_budget.py",
     }
@@ -168,9 +169,9 @@ def test_no_tracked_file_points_into_the_private_workspace() -> None:
     The scan covers every tracked file `git ls-files -z` lists and can read,
     decoded as UTF-8, and reports each offending file and line. The list must
     be non-empty, so a root nested under a worktree that does not track it
-    cannot pass silently. The workspace policy, the two ignore files, and the
-    two contract modules name the folder to govern, exclude, or guard it, so
-    they are exempt.
+    cannot pass silently. The workspace policy, the two ignore files,
+    `pyproject.toml`, and the two contract modules name the folder to govern,
+    exclude, or guard it, so they are exempt.
     """
     tracked = _tracked_files(REPO_ROOT)
     assert tracked, f"{REPO_ROOT}: git tracks no files here"
@@ -197,6 +198,30 @@ def test_a_tracked_python_file_pointing_into_the_workspace_is_reported(
         test_no_tracked_file_points_into_the_private_workspace()
     fixture.write_text("POINTER = None\n", encoding="UTF-8")
     test_no_tracked_file_points_into_the_private_workspace()
+
+
+def test_a_tracked_file_naming_the_workspace_without_a_slash_is_reported(
+    tmp_path: PathLike[str],
+) -> None:
+    """The bare directory path is reported, not only the form with a trailing slash."""
+    root = Path(tmp_path)
+    (root / "ruff.toml").write_text(
+        'extend-exclude = [".agents/workspace"]\n', encoding="UTF-8"
+    )
+    assert _workspace_violations(root, ["ruff.toml"]) == [
+        "ruff.toml:1: names `.agents/workspace`"
+    ]
+
+
+def test_pyproject_is_exempt_when_it_names_the_workspace_exclude(
+    tmp_path: PathLike[str],
+) -> None:
+    """`pyproject.toml` names the workspace to exclude it, so it is exempt."""
+    root = Path(tmp_path)
+    (root / "pyproject.toml").write_text(
+        'extend-exclude = [".agents/workspace"]\n', encoding="UTF-8"
+    )
+    assert _workspace_violations(root, ["pyproject.toml"]) == []
 
 
 def test_a_tracked_symlink_pointing_into_the_workspace_is_reported(

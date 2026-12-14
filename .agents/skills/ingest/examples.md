@@ -518,7 +518,7 @@ posted_on,description,amount,currency,account
 2025-03-04,QUARTERLY CARD FEE,-637.00,HKD,liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093
 ```
 
-The row stops rather than guessing; `add-payee` names the target as the declared `bank` and records the alias, and the same row then writes:
+The row stops rather than guessing; the owner confirms the already-declared `bank` as its target, the alias is recorded under `ingest-payee` rule 2, and `add-payee` applies only when the target itself is undeclared. The same row then writes:
 
 ```hledger
 2025-03-04 bank  ; QUARTERLY CARD FEE, activity: fees, timezone: UTC+08:00
@@ -564,7 +564,7 @@ A haircut, taken from a slip that prints a date, a clock, and the service, needs
     assets:cash           -111.00 HKD
 ```
 
-Notes: the keys stand in the order the formatter leaves them — `activity` opens the run and `timezone` closes it, with each extra key slotted alphabetically between — and every name is declared before it is written: `activity`, `time`, and `timezone` by `preludes/index.journal`, `service` by the line `tag service` in `preludes/self.journal`, the main stream's own prelude, while a name outside the two lists fails `hledger check tags`.
+Notes: the keys stand in the order the formatter leaves them — sorted alphabetically by key — and every name is declared before it is written: `activity`, `time`, and `timezone` by `preludes/index.journal`, `service` by the line `tag service` in `preludes/self.journal`, the main stream's own prelude, while a name outside the two lists fails `hledger check tags`.
 
 ## 15. Remove: a duplicate and the report that restores it
 
