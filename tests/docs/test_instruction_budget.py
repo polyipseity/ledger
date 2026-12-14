@@ -6,10 +6,12 @@ bytes, and the ceiling is measured in bytes because that is what a reader pays.
 Skill files and data files load on demand and stay outside this contract.
 """
 
-from os import PathLike
+from collections.abc import Sequence
+from os import PathLike, fspath
 from pathlib import Path
+from subprocess import run
 
-from pytest import MonkeyPatch
+from pytest import MonkeyPatch, raises
 
 from tests.docs.test_doc_contracts import _path_documents
 
@@ -30,6 +32,20 @@ PRETTIER_IGNORE = REPO_ROOT / ".prettierignore"
 
 """The line both ignore files carry so the workspace is ignored as a directory."""
 WORKSPACE_IGNORE_LINE = "/.agents/workspace/"
+
+"""The path prefix that points into the private workspace."""
+WORKSPACE_REFERENCE = ".agents/workspace/"
+
+"""Tracked files that must name the workspace to govern, exclude, or guard it."""
+_WORKSPACE_NAMING_FILES = frozenset(
+    {
+        ".agents/instructions/workspace.instructions.md",
+        ".gitignore",
+        ".prettierignore",
+        "tests/docs/test_doc_contracts.py",
+        "tests/docs/test_instruction_budget.py",
+    }
+)
 
 
 def instruction_files(root: PathLike[str]) -> list[Path]:
@@ -102,24 +118,86 @@ def test_the_instruction_tree_stays_inside_the_budget() -> None:
     )
 
 
-def test_no_document_links_the_private_workspace() -> None:
-    """A scanned document never points into the gitignored workspace.
+def _tracked_files(root: PathLike[str]) -> list[str]:
+    """Return the repository-relative path of every file git tracks under ``root``."""
+    result = run(
+        ["git", "ls-files", "-z"],
+        cwd=fspath(root),
+        check=True,
+        capture_output=True,
+    )
+    return [name.decode("UTF-8") for name in result.stdout.split(b"\0") if name]
 
-    The scan covers the document set `_path_documents()` returns — `AGENTS.md`,
-    `README.md`, and every markdown file under `.agents/` outside the workspace
-    itself — and it exempts the workspace policy, which has to name the folder
-    it governs. The workspace policy binds every tracked file, while this guard
-    covers documents only.
+
+def _workspace_violations(root: PathLike[str], tracked: Sequence[str]) -> list[str]:
+    """Return every tracked file line that points into the private workspace.
+
+    Each tracked path is decoded as UTF-8, and a path that is not a readable
+    file or whose bytes will not decode is skipped rather than guessed at by
+    suffix. Files that must name the workspace to govern, exclude, or guard it
+    are exempt; every other tracked file must leave it unnamed.
     """
-    sources = _path_documents()
-    policy = REPO_ROOT / ".agents" / "instructions" / "workspace.instructions.md"
-    offenders = [
-        document
-        for document in sources
-        if ".agents/workspace/" in document.read_text(encoding="UTF-8")
-        and document != policy
-    ]
-    assert not offenders, f"these files point into the workspace: {offenders}"
+    base = Path(root)
+    violations: list[str] = []
+    for relative in tracked:
+        if relative in _WORKSPACE_NAMING_FILES:
+            continue
+        path = base / relative
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_bytes().decode("UTF-8")
+        except UnicodeDecodeError:
+            continue
+        violations.extend(
+            f"{relative}:{number}: names `{WORKSPACE_REFERENCE}`"
+            for number, line in enumerate(text.splitlines(), 1)
+            if WORKSPACE_REFERENCE in line
+        )
+    return violations
+
+
+def test_no_tracked_file_points_into_the_private_workspace() -> None:
+    """No tracked file points into the gitignored workspace.
+
+    The scan covers every path `git ls-files -z` lists, decoded as UTF-8, and
+    reports each offending file and line. The workspace policy, the two ignore
+    files, and the two contract modules name the folder to govern, exclude, or
+    guard it, so they are exempt.
+    """
+    offenders = _workspace_violations(REPO_ROOT, _tracked_files(REPO_ROOT))
+    assert not offenders, (
+        f"these tracked file lines point into the workspace: {offenders}"
+    )
+
+
+def test_a_tracked_python_file_pointing_into_the_workspace_is_reported(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """A non-Markdown tracked file is scanned too, and its line is reported."""
+    root = Path(tmp_path)
+    fixture = root / "probe.py"
+    monkeypatch.setattr("tests.docs.test_instruction_budget.REPO_ROOT", root)
+    monkeypatch.setattr(
+        "tests.docs.test_instruction_budget._tracked_files",
+        lambda _root: ["probe.py"],
+    )
+    fixture.write_text('POINTER = ".agents/workspace/note.md"\n', encoding="UTF-8")
+    with raises(AssertionError, match=r"probe\.py:1"):
+        test_no_tracked_file_points_into_the_private_workspace()
+    fixture.write_text("POINTER = None\n", encoding="UTF-8")
+    test_no_tracked_file_points_into_the_private_workspace()
+
+
+def test_the_workspace_scan_skips_undecodable_bytes(
+    tmp_path: PathLike[str],
+) -> None:
+    """A tracked file whose bytes are not UTF-8 is skipped, not guessed at."""
+    root = Path(tmp_path)
+    fixture = root / "probe.py"
+    fixture.write_bytes(b"\xff\xfe\n.agents/workspace/note.md\n")
+    assert _workspace_violations(root, ["probe.py"]) == []
 
 
 def test_the_document_scan_skips_the_private_workspace(
