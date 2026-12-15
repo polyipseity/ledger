@@ -114,14 +114,24 @@ class FakeDaemon:
 
 
 @contextmanager
+def short_socket_path(name: str = "s.sock") -> Iterator[Path]:
+    """Yield a unix socket path inside a short temporary directory.
+
+    macOS caps AF_UNIX paths below the length of pytest's per-test ``tmp_path``,
+    so socket tests keep their paths under the temporary directory root.
+    """
+    with TemporaryDirectory(prefix="secrets-cli-", dir=gettempdir()) as temp:
+        yield Path(temp) / name
+
+
+@contextmanager
 def fake_daemon(
     monkeypatch: pytest.MonkeyPatch,
     response: secretsd.Response,
     count: int = 1,
 ) -> Iterator[FakeDaemon]:
     """Point the CLI at a real short-path socket with canned responses."""
-    with TemporaryDirectory(prefix="secrets-cli-", dir=gettempdir()) as temp:
-        path = Path(temp) / "s.sock"
+    with short_socket_path() as path:
         monkeypatch.setattr(secretsd, "socket_path", lambda: path)
         daemon = FakeDaemon(path, response, count)
         try:
@@ -314,26 +324,25 @@ def test_locked_response_exits_four_with_exact_line(
 
 
 def test_absent_daemon_exits_three_with_pause_line_and_path(
-    tmp_path: PathLike[str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A socket that cannot be reached prints the pause line and the path it tried."""
-    absent = Path(tmp_path) / "absent"
-    monkeypatch.setattr(secretsd, "socket_path", lambda: absent)
-    assert secrets.get_main(FIRST_KEY) == 3
-    captured = capsys.readouterr()
+    with short_socket_path("absent") as absent:
+        monkeypatch.setattr(secretsd, "socket_path", lambda: absent)
+        assert secrets.get_main(FIRST_KEY) == 3
+        captured = capsys.readouterr()
     _assert_unreachable(captured.out, absent)
     assert captured.err == ""
 
 
 def test_status_reports_an_unreachable_daemon_with_its_path(
-    tmp_path: PathLike[str], capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Status names the socket it could not reach and keeps exit code 3."""
-    absent = Path(tmp_path) / "absent"
-    assert secrets.status_main(path=absent) == 3
-    captured = capsys.readouterr()
+    with short_socket_path("absent") as absent:
+        assert secrets.status_main(path=absent) == 3
+        captured = capsys.readouterr()
     _assert_unreachable(captured.out, absent)
     assert captured.err == ""
 
