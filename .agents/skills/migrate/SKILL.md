@@ -24,7 +24,7 @@ A wrong closing invalidates the next opening, so the two are repaired together a
 1. `uv run --locked -m scripts.clopen close <YYYY-MM>`, naming the month that ended.
 2. `uv run --locked -m scripts.clopen verify`, which prints one `journal:month: kind: detail` line per defect and exits 1 while any stands.
 3. `bun run format:journal`, because the written block joins the journal's own text and the formatter sorts and reflows it.
-4. `bun run check`, the full gate, before reporting anything.
+4. `bun run check`, the static gate, before reporting anything.
 
 The tool computes the boundary with hledger's own `close` and writes the result back rather than printing it to the terminal, so no figure passes through a copy step.
 
@@ -48,7 +48,7 @@ It processes each journal on its own, so a refusal in one journal family does no
 
 `self.journal` and `self.alternatives.journal` are separate families with separate chains, and a boundary is only ever compared with the boundary in the previous journal of the same family — the previous one that exists, since a month the family skips keeps the link across the gap, and only an unreadable journal breaks it. `uv run --locked -m scripts.clopen close <YYYY-MM> <filename>` keeps the run to the family that filename names, and each further filename adds a family; a bare run covers every family the month has. One month can therefore be migrated in one family and not the other, and a family that was dormant for a month must not be resurrected silently: when the month's journal exists but the family was never used in it, name the other family as the only filename rather than letting a bare run create a boundary for a journal nobody is keeping. The verifier reports each family independently.
 
-A family whose last journal carries an opening and no closing is the case this skill cannot settle: closing that month revives the family with a new journal, and excluding it leaves a `missing_closing` the verifier never stops reporting, so the chain can never reach zero. Ask the owner whether the family continues or its trailing boundary month is dropped, and report the question instead of choosing.
+A family's two bounds come from its months at or before the current one: the opening bound is the newest month that opens, and every month at or before it must open; the closing bound is the newest month that closes, and every month at or before it must close. A month after both bounds is the family's live tail and expects neither block, so a family that closed June and carries transactions from July onwards is reported as `pending: <journal>: <months>` rather than as defects: the ledger has simply not been transcribed that far, and a pending line never changes the exit code. A month at or before either bound that misses that block is a defect, a closing with no opening is one at or before the current month because the tool writes the two together, and so is any boundary in a month after the current one. `scripts/clopen.py` owns the rule. Closing a pending month revives the family with a new journal, so whether the family continues is the owner's answer, not a repair: ask, and report the question instead of choosing.
 
 ## Future months
 
@@ -58,7 +58,7 @@ A month after the current month may exist as a scaffold — the `include` lines 
 
 Never transcribe another tool's boundary output into a journal, never type a boundary transaction in an editor, and never migrate two months in one step: each opening is the previous closing negated, so a batch hides which of the two a wrong figure came from. The tool exists because hand-copying lost postings, and the months it left unclosed in this repository still have to be repaired one pair at a time.
 
-## Verification and report
+## Validation and report
 
 Run, in order:
 
@@ -68,7 +68,7 @@ bun run format:journal
 bun run check
 ```
 
-A clean chain prints no `journal:month:` line and logs `0 boundary defect(s) for <YYYY-MM>`; any defect line is one repair and belongs in `./migrate-repair.md`. Report the months migrated and the journal families they were migrated in, the verifier's output verbatim (its defect lines, or the zero count), and the result of `bun run check`. `./migrate-examples.md` shows the pair as the tool writes it, and a month whose closing was missing.
+A clean chain prints no `journal:month:` line, prints one `pending: <journal>: <months>` line for each family that has months after both of its bounds, and logs `0 boundary defect(s) for <YYYY-MM>`; a pending line is information and not a defect. Any defect line is one repair and belongs in `./migrate-repair.md`. Report the months migrated and the journal families they were migrated in, the verifier's output verbatim (its defect lines, or the zero count), and the result of `bun run check`. `./migrate-examples.md` shows the pair as the tool writes it, and a month whose closing was missing.
 
 ## A chain that is already broken
 

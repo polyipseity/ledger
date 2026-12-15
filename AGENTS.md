@@ -8,7 +8,7 @@
 
 - `ledger/` — hledger journals, all reachable from `ledger/index.journal`. Transactions go in the monthly file `ledger/<year>/<year>-<month>/<name>.journal`, whose month is the transaction date. `self.journal` tracks liquid assets, `self.alternatives.journal` illiquid ones, and each stream includes its own prelude.
 - `preludes/` — the single source of account, commodity, payee, and tag definitions.
-- `scripts/` — Python utilities and `scripts/utils/`. Relative imports mean a module runs only as `-m scripts.<mod>` from the repository root.
+- `scripts/` — Python utilities and `scripts/utils/`; the invocation law below says how a module runs.
 - `.agents/skills/` — task playbooks; read the matching `SKILL.md` in full before starting.
 - `.agents/instructions/` — rule files, loaded by the paths each one targets; indexed below.
 - `.github/workflows/`, `prek.toml` — CI and git hooks. `bun install` provisions Python dependencies, the managed hledger binary, and the hooks.
@@ -19,30 +19,30 @@ Plans, specs, and design documents belong in session memory, not in a repository
 
 These names are the whole agent-facing surface, and every one runs from the repository root.
 
-| command                    | use when                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------- |
-| `bun run check`            | before every commit; the full gate (`check:journal`, `check:md`, `check:prettier`, `check:py`) |
-| `bun run format`           | after any edit, before `check` (`format:journal`, `format:md`, `format:prettier`, `format:py`) |
-| `bun run check:journal`    | journal edits only: strict hledger check, then a formatting check                              |
-| `bun run format:journal`   | journal edits only: strict check, then reflow                                                  |
-| `bun run check:md`         | markdown docs only                                                                             |
-| `bun run format:md`        | markdown docs only, with fixes                                                                 |
-| `bun run check:py`         | Python only: ruff lint, ruff format check, ty                                                  |
-| `bun run format:py`        | Python only: ruff fixes and format, then ty                                                    |
-| `bun run test`             | before pushing: pytest                                                                         |
+| command                    | use when                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `bun run check`            | before every commit; the static gate (`check:journal`, `check:md`, `check:prettier`, `check:py`), which is not the suite |
+| `bun run format`           | after any edit, before `check` (`format:journal`, `format:md`, `format:prettier`, `format:py`)                           |
+| `bun run check:journal`    | journal edits only: strict hledger check, then a formatting check                                                        |
+| `bun run format:journal`   | journal edits only: strict check, then reflow                                                                            |
+| `bun run check:md`         | markdown docs only                                                                                                       |
+| `bun run format:md`        | markdown docs only, with fixes                                                                                           |
+| `bun run check:py`         | Python only: ruff lint, ruff format check, ty                                                                            |
+| `bun run format:py`        | Python only: ruff fixes and format, then ty                                                                              |
+| `bun run test`             | before pushing: pytest                                                                                                   |
 
-The boundary tool is `scripts/clopen.py`, and it holds two commands. `close` is the owner's decision: `uv run --locked -m scripts.clopen close <YYYY-MM>` runs when the owner runs it, or when the owner dispatches an agent with a named range (`ledger-migrator`, which never chooses its own range). `verify` is a read-only diagnostic any agent may run, ordinary entry work included: `uv run --locked -m scripts.clopen verify` reports the boundary chain and is never a gate and never a green signal. The chain is red today by design, so an agent that notices a boundary defect reports it and stops.
+The boundary tool is `scripts/clopen.py`, and it holds two commands. `close` is the owner's decision: `uv run --locked -m scripts.clopen close <YYYY-MM>` runs when the owner runs it, or when the owner dispatches an agent with a named range (`ledger-migrator`, which never chooses its own range). `verify` is a read-only diagnostic any agent may run, ordinary entry work included: `uv run --locked -m scripts.clopen verify` reports the boundary chain and is never a gate and never a green signal. The chain is red today by design: the repair waits on the owner fixing the transactions the defects sit in, so an agent that notices a boundary defect reports it and stops.
 
 ### Invocation law
 
 - `bun run <name>` from the repository root, always. It is the only invocation an agent uses, no other spelling of a command is a substitute, and a `bun run` name outside the table is not part of an agent workflow.
-- Python runs only as `-m scripts.<mod>` from the repository root. A check narrowed to particular files names them there by repository-relative path, `uv run --locked -m scripts.check ledger/<year>/<year>-<month>/self.journal`, because the bun check composes the checker and the formatter, so a file argument reaches the formatter while the checker still covers the whole ledger. The modules are imported relatively, so a run from another working directory reports `No module named 'scripts'`, and running a file by path instead of as a module fails with `attempted relative import with no known parent package`.
+- Python runs only as `-m scripts.<mod>` from the repository root. A check narrowed to particular files names them there by repository-relative path, `uv run --locked -m scripts.check ledger/<year>/<year>-<month>/self.journal`, because the bun check composes the checker and the formatter, so a file argument reaches the formatter while the checker still covers the whole ledger. The modules are imported relatively: a run from another working directory reports `No module named 'scripts'`, while running a file by path instead of as a module fails with `attempted relative import with no known parent package`.
 - The shell and batch files beside each Python module are conveniences for humans without bun or uv. They change directory themselves, so agents never call them.
 - Hooks come from `prek` (`prek.toml`): a commit-msg hook lints the message, pre-commit hooks format and type-check, and pre-push runs `bun run test`.
 
 ## Skills
 
-Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, and treat its stop-and-ask list as binding rather than guessing. `ingest` routes to the twelve `ingest-*` aspects, one per class of transaction.
+Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, and treat its stop-and-ask list as binding rather than guessing. `ingest` routes to the fourteen `ingest-*` aspects, one per class of transaction.
 
 - `add-payee` — register a payee, or its confidential UUID, in the prelude in strict lexicographic order.
 - `fix-journals` — turn one failing journal check into the smallest edit that makes it pass.
@@ -51,6 +51,7 @@ Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, an
 - `ingest-currency` — a conversion's equity pair, the printed rate, and the postings around them.
 - `ingest-food` — a receipt's printed itemization, modifiers, fees, vouchers, and meal timing.
 - `ingest-import` — locating an outside source, parsing it mechanically, and proving a second run adds nothing.
+- `ingest-income` — money in: revenue against reversal, gross against withheld, and the account that received it.
 - `ingest-lending` — loans, repayments, and shared bills, including the three friend-sharing shapes.
 - `ingest-octopus` — card rows: the mandatory payee mapping, the reload pair, and updating an entry without rewriting it.
 - `ingest-payee` — resolving a printed name to a declared payee, its UUID mask, and the identifiers ahead of it.
@@ -58,22 +59,25 @@ Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, an
 - `ingest-remove` — removing a wrong entry: its evidence, the balances that depend on it, and the report that restores it.
 - `ingest-statement` — matching a statement row to an entry that exists: the match order and the rows that stop the batch.
 - `ingest-tags` — the comment keys an entry requires, the order they keep, and the prelude line that makes one legal.
+- `ingest-transfer` — the owner's own accounts: the two sides of a movement, one claim for a movement printed twice, and the fee that posts on its own.
 - `ingest-transport` — fares, tolls, and transit reward accruals: the mode account and the cases that carry no duration.
 - `migrate` — close a month and open the next, and repair a boundary chain that is already broken.
 
 ## Instructions
 
-Each row is `.agents/instructions/<name>.instructions.md`. `.agents/reference/` holds the account taxonomy as reference material rather than rules.
+Each row is `.agents/instructions/<name>.instructions.md`.
 
+- `accounts` — the account taxonomy: what each declared account means, and where a new account belongs.
 - `alternatives-journal` — when a holding belongs in the illiquid stream instead of the main one.
 - `architecture` — journal hierarchy, includes, and file organization.
-- `dependencies` — the four tools an agent needs, and what to do when one is missing.
+- `dependencies` — the five tools an agent needs, and what to do when one is missing.
 - `developer-workflows` — script internals, tests, and hook invocation shapes.
 - `editing-guidelines` — ordering, the smallest safe edit, assertions, and the journal anti-patterns.
 - `git-commits` — commit types, message format, and the ledger transaction header.
 - `security` — confidential data, the SOPS custody boundary, and UUID privacy.
 - `skill-authoring` — the budgets, the section skeleton, and the one-rule-one-file boundary every skill obeys.
 - `transaction-format` — hledger syntax, status markers, alignment, assertions, and posting order.
+- `workspace` — the gitignored private working area: what may sit there, and what nothing tracked may link into.
 
 ## Code conventions
 
@@ -87,18 +91,19 @@ Each row is `.agents/instructions/<name>.instructions.md`. `.agents/reference/` 
 - No legacy cache compatibility branches; a format upgrade replaces the old one.
 - Async tests are `async def` with `@pytest.mark.anyio`; no event-loop runner such as `asyncio.run`.
 - A script exposes `main(argv)`, a `__main__()` wrapper, and the `if __name__ == "__main__"` guard, with `runnify` for async entry points.
-- Exit codes: `0` success, `1` error, `2` usage, `3` file or IO failure.
+- Exit codes: `0` success, `1` error, `2` usage, `3` file or IO failure, `4` a locked value store.
 - Tests mirror the source tree, one file per source file, under `tests/`; new behaviour gets a test in the same change.
 
 ## Journal invariants
 
 - Syntax, status markers (`!` pending, `*` cleared), and posting order live in `transaction-format`, the comment keys in `ingest-tags`, and the editing rules in `editing-guidelines`.
-- Every month opens with an `opening balances` transaction and closes with a `closing balances` one. The closing zeroes and asserts every account whose hledger type is Asset, Liability, or Cash — expenses and revenues never take a posting in it — and it never requires an `equity:opening/closing balances` line; the next month's opening restores exactly those balances, so the two months must agree. The `migrate` skill holds the invariant and its repair.
+- Every month a family has finished opens with an `opening balances` transaction and closes with a `closing balances` one; `scripts/clopen.py` owns which months a family has finished. The closing zeroes and asserts every account whose hledger type is Asset, Liability, or Cash — expenses and revenues never take a posting in it — and it never requires an `equity:opening/closing balances` line; the next month's opening restores exactly those balances, so the two months must agree. The `migrate` skill holds the invariant and its repair.
 - Closing and opening balances are generated by the boundary tool (`scripts/clopen.py`), never hand-written or copied from another tool's output. The `migrate` skill holds the procedure.
 
 ## Commit policy
 
 - Conventional Commits; `.agents/instructions/git-commits.instructions.md` is the rule file, and the commit-msg hook enforces it.
 - A commit that changes transactions is a single line, `ledger(<journals>): add N / edit M transaction(s)`, with no body.
-- Run `bun run format`, then `bun run check` before committing; run `bun run test` before pushing, and the pre-push hook runs it too.
+- Run `bun run format`, then `bun run check` before committing, and `bun run test` before pushing.
 - Commit only when the owner asks; otherwise stop after validating.
+- Every commit is signed. A signing failure is reported, never bypassed: the run stops and says the key is unavailable. The ten most recent commits on the branch are accepted as history and are not rewritten.

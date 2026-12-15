@@ -9,12 +9,12 @@ Removal is the rare action: an entry exists because a source claimed it, so it g
 
 ## When to use
 
-An entry duplicates one already booked, carries an amount the source contradicts, sits in a month the source's date does not support, or rests on a source the owner has withdrawn. A wrong month is a move rather than a deletion: the row is re-entered at its own date in the same change, or the case stops and asks. Nothing weaker qualifies — an entry missing a `duration:`, an item, or an identifier is incomplete, and incompleteness is an update.
+An entry duplicates one already booked, sits in a month the source's date does not support, or rests on a source the owner has withdrawn. An amount the source contradicts is not a deletion case: `../ingest/SKILL.md` corrects it, on the confirmation the owning aspect requires. A wrong month is a move rather than a deletion: the row is re-entered at its own date in the same change, or the case stops and asks. Nothing weaker qualifies — an entry missing a `duration:`, an item, or an identifier is incomplete, and incompleteness is an update.
 
 ## Rules
 
 1. **The owner decides, and the run reports.** The case goes out with its evidence and the run stops at that entry; nothing removes a second entry by inference.
-2. **Wrong, not merely thin.** Three conditions above delete — a duplicate, an amount the source contradicts, a withdrawn source — and the wrong-month case belongs to a move. An entry that under-records its source is corrected through `../ingest/SKILL.md`, and one whose document cannot be found stays until the owner says the claim was never made.
+2. **Wrong, not merely thin.** Two conditions above delete — a duplicate and a withdrawn source — and the wrong-month case belongs to a move; an amount the source contradicts is corrected, never removed. An entry that under-records its source is corrected through `../ingest/SKILL.md`, and one whose document cannot be found stays until the owner says the claim was never made.
 3. **Find every dependant before deleting, and expect no assertion to repair itself.** The month's closing block, the next month's opening, every later `= balance` assertion naming an account the entry touched, and any shared bill's other half — a shared bill or a loan reaches past the month it was booked in, so the dependants are found by account rather than by reading one month. The closing block's amounts encode the month, so a deletion upstream of one leaves its `= 0.00` contradicted by the computed balance, and `bun run check:journal` fails on it.
 4. **A boundary block is never hand-edited.** `scripts/clopen.py` writes the month's opening and closing and tags both `clopen:`; if the entry to remove is one of them, or the closing has to be recomputed, continue in `../migrate/SKILL.md`.
 5. **Delete the whole block, never a posting.** Header, comment, and all postings go together: a transaction left with one posting either fails as unbalanced or, when that posting elides its amount, passes while booking a zero nobody claimed.
@@ -24,7 +24,7 @@ An entry duplicates one already booked, carries an amount the source contradicts
 ## Procedure
 
 1. State the entry, the condition it meets, and the evidence — the dependants of rule 3 walked, with a boundary case routed to `../migrate/SKILL.md` — then wait for the owner.
-2. Delete the block and nothing else, run the checks of rule 6, then report the block verbatim with their outcome; `../ingest/examples.md` has no removal block, so the shape comes from this skill's own rules.
+2. Delete the block and nothing else, run the checks of rule 6, then report the block verbatim with their outcome; `../ingest/examples.md` §15 carries a removal block and the report's shape.
 
 ## Worked example
 

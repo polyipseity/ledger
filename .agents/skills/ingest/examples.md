@@ -221,7 +221,7 @@ Notes: When a receipt groups multiple zero-priced sub-items under a single base 
 
 Notes: Main dish 24.00 HKD, two zero-priced side items on receipt listed as separate lines but not charged separately. Each item gets explicit posting + tag. Dish code preserved (G.) with Chinese name (鮮蘑菇炒蛋).
 
-#### E. HKUST Ramen Venue with Shared Equity Split (2026-04-17 lunch)
+#### F. HKUST Ramen Venue with Shared Equity Split (2026-04-17 lunch)
 
 ```text
 2026-04-17 (5900542324) 20b484a5-3c01-42f3-875c-e95509b3de22  ; activity: eating, eating: lunch, time: 12:39:07, timezone: UTC+08:00
@@ -235,7 +235,7 @@ Notes: Main dish 24.00 HKD, two zero-priced side items on receipt listed as sepa
 
 Notes: Immediate same-day split with friend. Expense itemized by category (36.50 + 10.00 dining, 4.00 drinks, 0.00 fee). Friend's share recorded as negative `equity:friends:` posting with UUID. Transaction balances to 0.00 HKD via assertion on Octopus posting.
 
-#### F. Saizeriya with Duration (2026-04-18)
+#### G. Saizeriya with Duration (2026-04-18)
 
 ```text
 2026-04-18 (000-966095, 36) Saizeriya  ; activity: eating, duration: PT30M38S, eating: lunch, time: 12:27:18, timezone: UTC+08:00
@@ -361,7 +361,7 @@ A. Receive — family red packet (cash)
 B. Receive — friend red packet (bank/FPS)
 
 ```hledger
-2026-02-15 56bddbcb-8229-4f8f-96d6-1d7d9ee09c9f  ; activity: gift, via: FPS, time: 09:12, timezone: UTC+08:00
+2026-02-15 56bddbcb-8229-4f8f-96d6-1d7d9ee09c9f  ; activity: gift, time: 09:12, timezone: UTC+08:00, via: FPS
     assets:banks:eb3a5344-9cdb-471f-a489-ea8981329cd6:HKD savings 150.00 HKD
     equity:friends:56bddbcb-8229-4f8f-96d6-1d7d9ee09c9f            -150.00 HKD
 ```
@@ -399,7 +399,7 @@ E. Receive — WeChat / Alipay (digital receive)
     equity:organizations:ACME-Corp                                -120.00 HKD
 ```
 
-I. Receive — stranger / promotional (use `equity:unknown:strangers`)
+F. Receive — stranger / promotional (use `equity:unknown:strangers`)
 
 ```hledger
 2026-02-17 unknown  ; activity: gift, time: 13:00, timezone: UTC+08:00
@@ -408,12 +408,12 @@ I. Receive — stranger / promotional (use `equity:unknown:strangers`)
 ```
 
 ```hledger
-2026-02-18 unknown  ; activity: gift, via: WeChat Pay, time: 17:00, timezone: UTC+08:00
+2026-02-18 unknown  ; activity: gift, time: 17:00, timezone: UTC+08:00, via: WeChat Pay
     assets:digital:WeChat:wx-abc123     40.00 HKD
     equity:unknown:strangers           -40.00 HKD  ; item: red packet ×2
 ```
 
-F. Group‑split red packet (pool collected & distributed)
+G. Group‑split red packet (pool collected & distributed)
 
 ```hledger
 2026-02-20 Group red-packet pool  ; activity: gift
@@ -423,7 +423,7 @@ F. Group‑split red packet (pool collected & distributed)
 
 (distribute the pool later; settle `equity:friends` entries to reflect distribution)
 
-G. Corporate / organization gift
+H. Corporate / organization gift
 
 ```hledger
 2026-02-20 ACME Corp  ; activity: gift
@@ -433,7 +433,7 @@ G. Corporate / organization gift
 
 Note: if the gift is taxable income, record under `revenues:` instead of `equity:` per tax guidance.
 
-H. Reimbursement / refund treated as gift (settlement, not revenue)
+I. Reimbursement / refund treated as gift (settlement, not revenue)
 
 ```hledger
 2026-02-20 Friend repayment (repay expense)  ; activity: transfer
@@ -448,7 +448,7 @@ Notes: - Use `equity:friends` for reimbursements/settlements; treat true gifts a
 When you recycle materials using the GREEN@ mobile app, two transactions are required in `self.alternatives.journal`. First record the physical collection, then the point credit event. Example from a 2026‑02‑14 app log where 0.1 kg plastic bottles (+8 GREEN$), 0.3 kg other plastics (+3 GREEN$), and 0.2 kg metal (+2 GREEN$) were scanned:
 
 ```hledger
-2026-02-14 self  ; activity: collect, duration: -P3M26D, time: 13, timezone: UTC+08:00
+2026-02-14 self  ; activity: collect, duration: -P3M26D, time: 13:00, timezone: UTC+08:00
     assets:recycables
     revenues:recycables:food and drinks     -0.200 _MET
     revenues:recycables:food and drinks     -0.100 _PLA
@@ -468,5 +468,137 @@ When you recycle materials using the GREEN@ mobile app, two transactions are req
 ```
 
 Note how the first transaction moves commodities out of the temporary `assets:recycables` account, and the second records the points earned along with detailed conversion metadata.
+
+## 10. Income: salary and card refund
+
+A payslip that prints only the net is the net-only case: the net is the revenue with the tax already gone, and nothing is reconstructed.
+
+```hledger
+2026-06-30 <employer-uuid>  ; activity: paycheck, time: 12:00:00, timezone: UTC+08:00
+    assets:banks:<bank-uuid>:HKD current    20 000.00 HKD
+    revenues:incomes:work                 -20 000.00 HKD
+```
+
+A card prints `REFUND` for a meal bought earlier, so the reversal posts against the same expense account and credits the card:
+
+```hledger
+2026-07-02 Generic Cafe  ; activity: eating, time: 13:00:00, timezone: UTC+08:00
+    expenses:food and drinks:dining          -50.00 HKD
+    liabilities:credit cards:<uuid>           50.00 HKD
+```
+
+Notes: a refund paid to a counterparty through a platform is the platform aspect's; a net-only figure posts what arrived and invents nothing. A payslip that prints a withholding as well posts the gross and the withholding only where a declared account carries it; with no such account the row stops.
+
+## 11. Own-account transfer
+
+A current-account statement prints `TRANSFER TO SAVINGS -1 000.00 HKD` and the savings statement prints `+1 000.00 HKD` the same day. One movement, two sides, no expense:
+
+```hledger
+2026-07-03 self  ; activity: transfer, time: 09:15:00, timezone: UTC+08:00
+    assets:banks:<bank-uuid>:HKD savings       1 000.00 HKD
+    assets:banks:<bank-uuid>:HKD current      -1 000.00 HKD
+```
+
+A card bill paid from the bank clears the liability and carries `activity: repayment`:
+
+```hledger
+2026-07-05 self  ; activity: repayment, time: 10:00:00, timezone: UTC+08:00
+    liabilities:credit cards:<uuid>          2 000.00 HKD
+    assets:banks:<bank-uuid>:HKD current    -2 000.00 HKD
+```
+
+Notes: a bank charge, wire fee, or withdrawal fee joins the same entry on `expenses:fees:banking` rather than being folded into the moved amount.
+
+## 12. Import: a card row whose payee is not declared
+
+A card statement exports a CSV whose `account` column carries the ledger name of the card, and its row names a payee line no prelude declares:
+
+```text
+posted_on,description,amount,currency,account
+2025-03-04,QUARTERLY CARD FEE,-637.00,HKD,liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093
+```
+
+The row stops rather than guessing; the owner confirms the already-declared `bank` as its target, the alias is recorded under `ingest-payee` rule 2, and `add-payee` applies only when the target itself is undeclared. The same row then writes:
+
+```hledger
+2025-03-04 bank  ; QUARTERLY CARD FEE, activity: fees, timezone: UTC+08:00
+    expenses:fees:banking                                              637.00 HKD
+    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093     -637.00 HKD
+```
+
+Notes: the entry takes the declared payee rather than the printed line, because `hledger check payees` under `--strict` rejects a payee the prelude does not declare, and it carries no `time:` because the export prints a date and no clock; the alias is what turns the row into an entry, and a second run of the same export reports it as `no action`.
+
+## 13. Attachments: a photographed receipt with one illegible line
+
+A photograph of a printed receipt is the only source, and its lines read:
+
+```text
+0000.pdf
+
+BARBER SHOP   2025-03-17   15:42
+HAIRCUT        92.50
+WASH           41.50
+??A? ??A?      17.00
+TOTAL         151.00
+```
+
+The printed merchant resolves to the declared `barbershop`; the two legible lines keep their printed names, and the third keeps its printed amount alone because its name is not on the page in a form anyone can read:
+
+```hledger
+2025-03-17 ! barbershop  ; scan 0000.pdf, activity: service, time: 15:42, timezone: UTC+08:00
+    expenses:services       92.50 HKD  ; item: haircut
+    expenses:services       41.50 HKD  ; item: wash
+    expenses:services       17.00 HKD
+    assets:cash           -151.00 HKD
+```
+
+Notes: what was left out is the third line's name, which is neither guessed nor dropped — its printed amount still posts, the entry stays pending until the owner names the line, and the header's bare `scan 0000.pdf` note is how the pair find each other again.
+
+## 14. Tags: the order the formatter keeps
+
+A haircut, taken from a slip that prints a date, a clock, and the service, needs a four-key header and no item line:
+
+```hledger
+2025-03-11 barbershop  ; activity: service, service: haircutting, time: 16:08:23, timezone: UTC+08:00
+    expenses:services      111.00 HKD
+    assets:cash           -111.00 HKD
+```
+
+Notes: the keys stand in the order the formatter leaves them — sorted alphabetically by key — and every name is declared before it is written: `activity`, `time`, and `timezone` by `preludes/index.journal`, `service` by the line `tag service` in `preludes/self.journal`, the main stream's own prelude, while a name outside the two lists fails `hledger check tags`.
+
+## 15. Remove: a duplicate and the report that restores it
+
+A card history prints one 19:26 minibus fare, and the journal holds that fare twice, so the second block rests on a claim the source never made:
+
+```text
+card history, 2025-03-05
+
+row  time   description       amount
+1    19:26  public light bus   -7.20
+```
+
+```hledger
+2025-03-05 public light bus  ; activity: transport, time: 19:26, timezone: UTC+08:00
+    expenses:transport:minibuses                                             7.20 HKD
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521       -7.20 HKD
+
+2025-03-05 public light bus  ; activity: transport, time: 19:26, timezone: UTC+08:00
+    expenses:transport:minibuses                                             7.20 HKD
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521       -7.20 HKD
+```
+
+The run reports the second block with its evidence and stops at that entry; the owner confirms which of the two is the stray, and only then does that block go, whole:
+
+```text
+| source | action | date | payee | amount | file | note |
+| --- | --- | --- | --- | --- | --- | --- |
+| card history, row 1 | remove | 2025-03-05 | public light bus | -7.20 HKD | ledger/2025/2025-03/self.journal | the second block the same row had already produced, which the history prints once |
+
+2025-03-05 public light bus  ; activity: transport, time: 19:26, timezone: UTC+08:00
+    expenses:transport:minibuses                                             7.20 HKD
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521       -7.20 HKD
+```
+
+Notes: only a duplicate and a withdrawn source delete, an incomplete entry being an update and a contradicted amount a correction; the evidence here is the source row printing once, the named journal goes to `uv run --locked -m scripts.check` once the block is gone, and a deletion that moves a generated closing block goes through `migrate` instead.
 
 For additional edge cases and tests, update `./examples.md` and notify maintainers; keep all examples non-confidential and use placeholder UUIDs and randomized IDs. A new worked example is added to the file as it stands, with no separate note beside it.

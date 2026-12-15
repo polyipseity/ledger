@@ -5,7 +5,7 @@ description: Ingest financial source material (receipt, invoice, email, statemen
 
 # ingest
 
-This skill takes one piece of outside material and settles what it becomes in the journal: which entries its claims match, which of four actions each claim takes, and what the run reports. It owns intake, matching, the action decision, the batching rule, and the verification gate. The accounting shape and the decision rules for one class of transaction belong to the twelve aspect skills beside it, reached through the routing table rather than restated here. Journal syntax is `../../instructions/transaction-format.instructions.md`'s, editing rules are `../../instructions/editing-guidelines.instructions.md`'s, and the command surface is `../../../AGENTS.md`'s.
+This skill takes one piece of outside material and settles what it becomes in the journal: which entries its claims match, which of four actions each claim takes, and what the run reports. It owns intake, matching, the action decision, the batching rule, the unrouted-source and later-document rules, the workspace, and the validation gate. The accounting shape and the decision rules for one class of transaction belong to the fourteen aspect skills beside it, reached through the routing table rather than restated here. Journal syntax is `../../instructions/transaction-format.instructions.md`'s, editing rules are `../../instructions/editing-guidelines.instructions.md`'s, and the command surface is `../../../AGENTS.md`'s.
 
 ## Inputs and claims
 
@@ -27,7 +27,7 @@ Take these fields off the source before anything is written, and note for each w
 Four actions, decided per claim, each with the test that selects it:
 
 1. **no action** when an existing entry already encodes every claim the source supplies — the same date, amount, payee, items, identifiers, and timing metadata. Report the matched entry and edit nothing.
-2. **update** when a match exists and the source adds or corrects a field: seconds on `time:`, a `duration:`, item lines, a printed identifier, a payee mapping, an amount the source contradicts. Patch the minimum lines and preserve every line the source does not contradict; which fields a match may touch is the matching aspect's to say, and `../ingest-statement/SKILL.md` and `../ingest-octopus/SKILL.md` both state it for their own rows.
+2. **update** when a match exists and the source adds or corrects a field: a clock difference inside the aspect's window, a `duration:`, item lines, a printed identifier, a payee mapping, an amount the source contradicts. Patch the minimum lines and preserve every line the source does not contradict; which fields a match may touch is the matching aspect's to say, and `../ingest-statement/SKILL.md` and `../ingest-octopus/SKILL.md` both state it for their own rows.
 3. **add** when no entry in the ledger accounts for the claim.
 4. **remove** only for a duplicate, a source the owner has withdrawn, or an entry no source can repair, always through `../ingest-remove/SKILL.md`, whose evidence test and balance sweep run before anything is deleted.
 
@@ -35,10 +35,16 @@ Four actions, decided per claim, each with the test that selects it:
 
 The run is idempotent by construction: a second pass over the same source reports zero add and zero update rows, and a claim that asks for an action it already took means the first pass's entry cannot be identified, which is a defect rather than a row to skip.
 
+## Later documents
+
+A later source corrects, completes, or contradicts an entry an earlier source produced, and the entry is edited rather than duplicated. The more specific source wins a field, on the confirmation the owning aspect requires: a statement wins the time, the date, and the amount it prints, a receipt wins the items and the printed venue, and a confirmation wins the time.
+
+Two equally specific sources that disagree stop the row. Each applied correction is an `update` in the report with the value before and after, and the superseded value is kept in the workspace so the owner can see what changed and why. A date that moves an entry across a month boundary is confirmed like any other date change, and when the closed month loses the entry the move goes through the boundary repair `../migrate/SKILL.md` owns, because editing there breaks the closing block and the opening that follows it.
+
 ## Matching procedure
 
 1. Take the candidates from the managed binary, scoped to the claim's own day: `node_modules/.bin/hledger print -f ledger/index.journal -O json 'date:<YYYY-MM-DD>'`. When the journal will not parse, fall back to `rg -n -e '<YYYY-MM-DD>' -e '<printed amount>'` over the month's file, and hand the parse failure to `../fix-journals/SKILL.md`.
-2. Key the match on the date, the signed amount, and the payee the claim resolves to (`../ingest-payee/SKILL.md`). The amount is the one on the posting the money moved through — the bank, card, wallet, or cash side — never the entry's first or largest posting, because the source's one figure reaches the entry twice, positive on the expense side and negative on the side that paid, so "the entry's amount" names one posting rather than a sum. A candidate that disagrees on the date or the amount is not a candidate, and a claim with no candidate is an **add**; one that agrees on both while the payee disagrees stops the row instead, because one of the two is wrong.
+2. Key the match on the date, the signed amount, and the payee the claim resolves to (`../ingest-payee/SKILL.md`). The amount is the one on the posting the money moved through — the bank, card, wallet, or cash side — never the entry's first or largest posting, because the source's one figure reaches the entry twice, positive on the expense side and negative on the side that paid, so "the entry's amount" names one posting rather than a sum. A candidate that disagrees on the date by more than a day is not a candidate, and a claim with no candidate is an **add**. A candidate exactly one day out whose amount also differs is an add rather than a correction question, because the correction is a same-day affair. A candidate that agrees on the payee and the date while the amount differs is the correction case `../ingest-statement/SKILL.md` governs: reported with both figures, written only on confirmation. One that agrees on both the date and the amount while the payee disagrees stops the row instead, because one of the two is wrong.
 3. Match the time at the tolerance its class allows: the printed minute for transport, and ±90 minutes from the printed time for dining and shopping. A statement row follows the weaker order `../ingest-statement/SKILL.md` sets out, and a reload is never matched by a window at all (`../ingest-octopus/SKILL.md`).
 4. Re-read each surviving candidate's header line before acting. No decision rests on a read taken earlier in the run.
 5. Pair one entry with one source row and one source row with one entry. A claim that several candidates fit equally stops the batch, and so does a second row reaching an entry another row already claimed — `./owner-notes.md` holds both cases.
@@ -52,21 +58,33 @@ The run is idempotent by construction: a second pass over the same source report
 | a loan, an IOU, a shared bill, or a settlement | `../ingest-lending/SKILL.md` |
 | a second commodity, an exchange, or a points redemption | `../ingest-currency/SKILL.md` |
 | a platform sale, fee, refund, or payout | `../ingest-platform/SKILL.md` |
+| a salary, a wage, a refund paid to the owner, a chargeback, or interest | `../ingest-income/SKILL.md` |
 | a CSV, an email, an export, or a run that repeats monthly | `../ingest-import/SKILL.md` |
-| a bank or wallet statement row | `../ingest-statement/SKILL.md` |
+| a bank, credit-card, or wallet statement row | `../ingest-statement/SKILL.md` |
 | Octopus card history | `../ingest-octopus/SKILL.md` |
+| a move between the owner's own accounts, or a card payment | `../ingest-transfer/SKILL.md` |
 | an unknown merchant name, an alias, or a UUID question | `../ingest-payee/SKILL.md` |
 | a tag, a comment key, or a posting's shape | `../ingest-tags/SKILL.md` |
 | a photo, PDF, screenshot, or the OCR text taken from one | `../ingest-attachments/SKILL.md` |
 | an existing entry to delete | `../ingest-remove/SKILL.md` |
 
-Read this file, then exactly the aspects the route names — a photographed receipt routes twice, `../ingest-attachments/SKILL.md` for the page and `../ingest-food/SKILL.md` for its lines, and a wallet statement row routes twice as well, `../ingest-statement/SKILL.md` for the credit and `../ingest-octopus/SKILL.md` for the card leg — and never all twelve. A rule that holds for one class of transaction belongs in that aspect, not here.
+Read this file, then exactly the aspects the route names — a photographed receipt routes twice, `../ingest-attachments/SKILL.md` for the page and `../ingest-food/SKILL.md` for its lines, and a wallet statement row routes twice as well, `../ingest-statement/SKILL.md` for the credit and `../ingest-octopus/SKILL.md` for the card leg — and never every aspect at once. A rule that holds for one class of transaction belongs in that aspect, not here.
+
+## A source no aspect covers
+
+A document whose class no row names is not written from improvisation. Take the accounting shape from the closest aspect, then stop and ask the owner to name the class, because a rule invented once is a rule every later run repeats. The row is `stopped` in the report, and the question joins the workspace's open questions with the source it came from.
+
+The shape decides, not the file type. A PDF invoice and a photographed invoice are one class, and a statement page and a statement export are one class.
 
 ## Batching and delegation
 
-One to three claims are written here directly, one at a time, each settled before the next is read. Four or more are one `ledger-entry-writer` child per claim: each returns a formatted block plus its status, and this session merges the blocks, sorts them into the target journal's chronological order, and runs the single verification pass below. In this mode a child never edits a journal, because the merge and the ordering are what the batch has to get right once.
+One to three claims are written here directly, one at a time, each settled before the next is read. Four or more are one `ledger-entry-writer` child per claim: each returns a formatted block plus its status, and this session merges the blocks, sorts them into the target journal's chronological order, and runs the single validation pass below. In this mode a child never edits a journal, because the merge and the ordering are what the batch has to get right once.
 
-## Verification gate
+## Workspace
+
+The gitignored workspace holds what a run learns and cannot keep in a journal: each source's transcription, the open questions, and the run's status. [`../../instructions/workspace.instructions.md`](../../instructions/workspace.instructions.md) governs it, and a fact that has to survive a machine change never goes there.
+
+## Validation gate
 
 `bun run check:journal` over the ledger, then `bun run format:journal`, then `bun run check` once per batch. Never `bun run format` mid-batch, because it reaches files the batch never touched.
 

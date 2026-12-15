@@ -9,6 +9,7 @@ from subprocess import CalledProcessError
 
 import anyio.lowlevel
 import pytest
+from anyio import get_cancelled_exc_class
 
 from scripts.utils import concurrency
 
@@ -58,3 +59,55 @@ async def test_gather_and_raise_includes_called_process_details() -> None:
     msg = str(exc.value)
     assert "Command ['hledger', 'check'] failed with exit code 2." in msg
     assert "stderr: parse failure" in msg
+
+
+@pytest.mark.anyio
+async def test_a_setup_error_of_any_type_joins_the_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An error outside the awaited callables is reported, not escaped."""
+
+    class _Broken:
+        """A task group whose entry raises instead of yielding a group."""
+
+        async def __aenter__(self) -> None:
+            """Raise instead of yielding a task group."""
+            raise OSError("no task group today")
+
+        async def __aexit__(self, *_exc: object) -> None:
+            """Never reached, because the entry already raised."""
+
+    monkeypatch.setattr(concurrency, "create_task_group", lambda: _Broken())
+
+    pending = _ok_x(1)
+    with pytest.raises(BaseExceptionGroup) as caught:
+        await concurrency.gather_and_raise(pending)
+    # The setup error stopped the awaitable from ever being scheduled.
+    pending.close()
+
+    assert any(isinstance(item, OSError) for item in caught.value.exceptions)
+
+
+@pytest.mark.anyio
+async def test_cancellation_propagates_instead_of_joining_the_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cancelled scope must end the caller, not be reported as a failure."""
+
+    class _Cancelled:
+        """A task group whose entry raises the backend's cancellation error."""
+
+        async def __aenter__(self) -> None:
+            """Raise instead of yielding a task group."""
+            raise get_cancelled_exc_class()("scope cancelled")
+
+        async def __aexit__(self, *_exc: object) -> None:
+            """Never reached, because the entry already raised."""
+
+    monkeypatch.setattr(concurrency, "create_task_group", lambda: _Cancelled())
+
+    pending = _ok_x(1)
+    with pytest.raises(get_cancelled_exc_class()):
+        await concurrency.gather_and_raise(pending)
+    # The cancellation stopped the awaitable from ever being scheduled.
+    pending.close()

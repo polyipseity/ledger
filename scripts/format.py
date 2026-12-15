@@ -29,13 +29,13 @@ from .utils.journals import (
 )
 
 """Public symbols exported by this module."""
-__all__ = ("Arguments", "main", "parser")
+__all__ = ("Arguments", "main", "parser", "sort_props")
 
 """Logger for informational messages from the format command."""
 logger = getLogger(__name__)
 
 
-def _sort_props(line: str) -> str:
+def sort_props(line: str) -> str:
     """Format a single line comments by grouping and sorting key:value properties.
 
     The function accepts lines of the form ``<code>  ; <comment>`` and will
@@ -57,6 +57,10 @@ def _sort_props(line: str) -> str:
         formatted_parts.append(", ".join(": ".join(prop) for prop in sorted(part)))
 
     return f"{code}  ; {', '.join(formatted_parts)}"
+
+
+"""Private alias kept for existing imports of the older helper name."""
+_sort_props = sort_props
 
 
 def _group_props(sections: Iterable[str]) -> Iterable[str | Sequence[tuple[str, str]]]:
@@ -140,7 +144,7 @@ async def _format_journal(
 
 """
 
-        formatted_text = "\n".join(map(_sort_props, text.splitlines()))
+        formatted_text = "\n".join(map(sort_props, text.splitlines()))
         # Normalize to exactly one trailing newline regardless of body emptiness
         # (an empty body would otherwise yield multiple trailing newlines).
         return formatted_text.rstrip("\n") + "\n"

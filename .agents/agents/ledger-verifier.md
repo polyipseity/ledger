@@ -11,7 +11,7 @@ You run the repository's whole-set gates and the boundary diagnostic, and report
 
 ## Commands
 
-- `bun run check` — the full gate: journals, markdown, prettier, Python.
+- `bun run check` — the static gate: journals, markdown, prettier, Python.
 - `bun run check:journal` — `scripts.check` over the ledger, then a check-only pass of the formatter over the same journals.
 - `uv run --locked -m scripts.clopen verify` — the boundary chain, one `journal:month: kind: detail` line per defect, exit 1 while any stands. Add `--now <YYYY-MM>` when the caller names the current month.
 - `bun run test` — pytest.

@@ -6,26 +6,65 @@ over a private unix socket and never receive the identity or the whole file.
 """
 
 import os
+import re
+import socket as socket_module
 import socketserver
 from collections.abc import Callable
 from dataclasses import dataclass
 from os import PathLike, fspath
 from pathlib import Path
 from socketserver import BaseRequestHandler
+from stat import S_ISSOCK
+from subprocess import CalledProcessError
 from types import TracebackType
 from typing import Literal, Protocol, Self, cast, override
 
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, TypeAdapter, field_validator
 
 from .utils.secret_index import near_matches
 
 """Public symbols exported by this module."""
 __all__ = (
+    "InvalidKey",
     "Request",
     "Response",
+    "require_key",
     "serve",
     "socket_path",
 )
+
+"""Typeshed omits the POSIX-only constant on Windows; this daemon runs on POSIX."""
+_AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
+
+"""Seconds a connection has to deliver its request line before it is closed."""
+_READ_TIMEOUT = 5.0
+
+"""Seconds a startup probe waits to learn whether another daemon answers."""
+_PROBE_TIMEOUT = 1.0
+
+"""The only key shape a request may carry, because sops reads it as a path."""
+_UUID_PATTERN = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
+
+"""Response text a reload failure earns, unless the caller names its own."""
+_REFRESH_FAILED = "refresh failed"
+
+
+class InvalidKey(ValueError):
+    """A key that is not a UUID, refused before sops reads it as a path."""
+
+
+def require_key(key: str) -> str:
+    """Return ``key`` when it is a UUID, because sops reads it as a path.
+
+    Raises:
+        InvalidKey: When ``key`` is not a UUID.
+    """
+    if _UUID_PATTERN.fullmatch(key) is None:
+        raise InvalidKey(f"key {key!r} is not a UUID")
+    return key
 
 
 class Request(BaseModel):
@@ -34,6 +73,14 @@ class Request(BaseModel):
     op: Literal["get", "reverse", "reverse_near", "set", "unset", "status"]
     key: str | None = None
     value: str | None = None
+
+    @field_validator("key")
+    @classmethod
+    def _key_is_a_uuid(cls, value: str | None) -> str | None:
+        """Reject a key that is not a UUID, which the sops path interpolates."""
+        if value is None:
+            return None
+        return require_key(value)
 
 
 class Response(BaseModel):
@@ -85,12 +132,26 @@ class _State:
     locked: bool = False
 
 
+def _fallback_socket_path() -> Path:
+    """Return the per-user cache socket path, used when no runtime directory is set."""
+    cache = os.environ.get("XDG_CACHE_HOME")
+    base = Path(cache) if cache else Path.home() / ".cache"
+    return base / "ledger" / "secrets.sock"
+
+
 def socket_path() -> Path:
-    """Return the socket path, preferring the owner's runtime directory."""
+    """Return the socket path, preferring the owner's runtime directory.
+
+    ``XDG_RUNTIME_DIR`` comes first because the OS creates that directory per
+    login and removes it afterwards. The cache directory is the fallback because
+    it is stable for one user and does not move with ``TMPDIR``, which rules out
+    a client inside a sandbox and a daemon outside it computing two paths; any
+    other mismatch between the two is printed by the client that cannot connect.
+    """
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime:
         return Path(runtime) / "ledger-secrets.sock"
-    return Path(__file__).parent / "utils" / "__pycache__" / "secrets.sock"
+    return _fallback_socket_path()
 
 
 def _decrypt(runner: Callable[..., str], file: str) -> dict[str, str]:
@@ -99,11 +160,46 @@ def _decrypt(runner: Callable[..., str], file: str) -> dict[str, str]:
     return TypeAdapter(dict[str, str]).validate_json(text)
 
 
-def _refresh(state: _State, runner: Callable[..., str], file: str) -> None:
-    """Replace the in-memory mapping with a fresh decrypt of ``file``."""
+def _refresh_or_refusal(
+    state: _State,
+    runner: Callable[..., str],
+    file: str,
+    *,
+    error: str = _REFRESH_FAILED,
+) -> Response | None:
+    """Refresh the cached values, or return the refusal a failed decrypt earns.
+
+    Nothing in ``state`` changes until the decrypt and the stat both succeed, so a
+    refusal leaves the previous values in place and the next request retries.
+    ``error`` is the text the caller's reader needs, which names the write a ``set``
+    or an ``unset`` already applied.
+    """
+    try:
+        fresh = _decrypt(runner, file)
+        mtime_ns = os.stat(file).st_mtime_ns
+    except (CalledProcessError, OSError, ValueError):
+        return Response(ok=False, error=error)
     state.values.clear()
-    state.values.update(_decrypt(runner, file))
-    state.mtime_ns = os.stat(file).st_mtime_ns
+    state.values.update(fresh)
+    state.mtime_ns = mtime_ns
+    return None
+
+
+def _refresh_if_stale(
+    state: _State, runner: Callable[..., str], file: str
+) -> Response | None:
+    """Refresh the cache when the mapping changed, or return the refusal that earns.
+
+    The stat that decides whether a refresh is due can fail the way the reload does, so
+    it answers the same refusal rather than escaping the handler.
+    """
+    try:
+        changed = os.stat(file).st_mtime_ns != state.mtime_ns
+    except OSError:
+        return Response(ok=False, error=_REFRESH_FAILED)
+    if not changed:
+        return None
+    return _refresh_or_refusal(state, runner, file)
 
 
 def _dispatch(
@@ -142,18 +238,60 @@ def _dispatch(
     if request.op == "set":
         if request.key is None or request.value is None:
             return Response(ok=False, error="missing key or value")
-        runner(
-            ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
-            input=request.value,
+        try:
+            runner(
+                ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
+                input=request.value,
+            )
+        except (CalledProcessError, OSError):
+            return Response(ok=False, error="write failed")
+        refusal = _refresh_or_refusal(
+            state, runner, file, error="write applied, refresh failed"
         )
-        _refresh(state, runner, file)
-        return Response(ok=True)
+        return Response(ok=True) if refusal is None else refusal
 
     if request.key is None:
         return Response(ok=False, error="missing key")
-    runner(["sops", "unset", file, f'["{request.key}"]'])
-    _refresh(state, runner, file)
-    return Response(ok=True)
+    try:
+        runner(["sops", "unset", file, f'["{request.key}"]'])
+    except (CalledProcessError, OSError):
+        return Response(ok=False, error="write failed")
+    refusal = _refresh_or_refusal(
+        state, runner, file, error="write applied, refresh failed"
+    )
+    return Response(ok=True) if refusal is None else refusal
+
+
+def _daemon_is_serving(path: Path) -> bool:
+    """Return True when a daemon answers on ``path``, and False when nothing listens.
+
+    Raises:
+        OSError: When the probe fails for any reason other than a refused connection.
+    """
+    with socket_module.socket(_AF_UNIX, socket_module.SOCK_STREAM) as probe:
+        probe.settimeout(_PROBE_TIMEOUT)
+        try:
+            probe.connect(fspath(path))
+        except ConnectionRefusedError:
+            return False
+    return True
+
+
+def _remove_stale_socket(path: Path) -> None:
+    """Remove a dead daemon's socket, refusing to disturb a file or a live daemon.
+
+    Raises:
+        OSError: When ``path`` holds a non-socket entry or a running daemon's socket.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return
+    if not S_ISSOCK(mode):
+        raise OSError(f"{path} exists and is not a socket")
+    if _daemon_is_serving(path):
+        raise OSError(f"{path} is in use by a running daemon")
+    path.unlink()
 
 
 def serve(
@@ -165,9 +303,14 @@ def serve(
     idle: float = 600,
     hard: float = 7200,
 ) -> None:
-    """Decrypt once, then serve bounded reads and owner-mediated writes."""
+    """Decrypt once, then serve bounded reads and owner-mediated writes.
+
+    A missing socket directory is created only for the fallback path, and only
+    after the decrypt succeeds, so a broken ``XDG_RUNTIME_DIR`` still fails
+    loudly at bind and a start that refuses leaves no directory behind.
+    """
     file_name = fspath(file)
-    socket_name = fspath(path)
+    socket_file = Path(fspath(path))
     started = clock()
     state = _State(
         values=_decrypt(runner, file_name),
@@ -175,6 +318,9 @@ def serve(
         started=started,
         touched=started,
     )
+    if socket_file == _fallback_socket_path():
+        socket_file.parent.mkdir(parents=True, exist_ok=True)
+    _remove_stale_socket(socket_file)
 
     class Handler(BaseRequestHandler):
         """Read one JSON line and write one JSON line for each connection."""
@@ -182,25 +328,39 @@ def serve(
         @override
         def handle(self) -> None:
             """Validate the request, apply the timeout rules, and respond."""
+            self.request.settimeout(_READ_TIMEOUT)
             stream = self.request.makefile("rb")
-            line = stream.readline()
-            request = Request.model_validate_json(line.decode("utf-8"))
-            now = clock()
-            if (
-                state.locked
-                or now - state.touched >= idle
-                or now - state.started >= hard
-            ):
-                state.locked = True
-                state.values.clear()
-                response = Response(ok=False, error="locked")
+            try:
+                line = stream.readline()
+            except TimeoutError:
+                return
+            finally:
+                stream.close()
+            if not line:
+                return
+            try:
+                request = Request.model_validate_json(line.decode("utf-8"))
+            except ValueError:
+                response = Response(ok=False, error="bad request")
             else:
-                state.touched = now
-                if os.stat(file_name).st_mtime_ns != state.mtime_ns:
-                    _refresh(state, runner, file_name)
-                response = _dispatch(request, state, runner, file_name)
+                now = clock()
+                if (
+                    state.locked
+                    or now - state.touched >= idle
+                    or now - state.started >= hard
+                ):
+                    state.locked = True
+                    state.values.clear()
+                    response = Response(ok=False, error="locked")
+                else:
+                    state.touched = now
+                    refusal = _refresh_if_stale(state, runner, file_name)
+                    if refusal is None:
+                        response = _dispatch(request, state, runner, file_name)
+                    else:
+                        response = refusal
             self.request.sendall((response.model_dump_json() + "\n").encode("utf-8"))
 
-    with _UnixStreamServer(socket_name, Handler) as server:
-        os.chmod(socket_name, 0o600)
+    with _UnixStreamServer(fspath(socket_file), Handler) as server:
+        os.chmod(socket_file, 0o600)
         server.serve_forever()

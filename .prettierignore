@@ -6,6 +6,7 @@
 # }
 
 # self {
+/.agents/workspace/
 **/.pi
 **/bun.lock
 **/package-lock.json

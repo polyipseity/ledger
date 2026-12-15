@@ -62,6 +62,8 @@ commodity 99 999 999.000 _SEA    ; fullname: small electrical appliances, unit: 
 commodity 99 999 999.    _PT/A   ; fullname: SheepIt Render Farm points
 commodity 99 999 999.    _PT/B   ; fullname: 96f69720-5471-4e88-bebe-3db7a77a086c points
 
+; A payee declared here may also appear in self.journal: each stream includes
+; one prelude, so a UUID used by both is declared in both rather than shared.
 payee 2cef1acf-32e6-45bc-b261-d7378f136ded
 payee 6ff58fb3-4579-4533-aab9-8575033136c7
 payee 7e049a63-ac77-450b-a5f1-4d9a984421dd

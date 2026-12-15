@@ -6,7 +6,7 @@ applyTo: "**/*.journal"
 
 # Transaction format
 
-This file is the syntax canon: the shape of a transaction and of the postings inside it. What one class of transaction must carry is its aspect skill's (`../skills/ingest/SKILL.md` routes), the comment keys and the order the formatter leaves them in are `../skills/ingest-tags/SKILL.md`'s, an account's meaning is `../reference/account-hierarchy.md`'s, where an entry sits is `editing-guidelines.instructions.md`'s, and the command list is `AGENTS.md`'s.
+This file is the syntax canon: the shape of a transaction and of the postings inside it. What one class of transaction must carry is its aspect skill's (`../skills/ingest/SKILL.md` routes), the comment keys and the order the formatter leaves them in are `../skills/ingest-tags/SKILL.md`'s, an account's meaning is `accounts.instructions.md`'s, where an entry sits is `editing-guidelines.instructions.md`'s, and the command list is `AGENTS.md`'s.
 
 ## The block
 
@@ -47,7 +47,7 @@ Two spaces between an account and its amount, and two spaces between an amount a
 
 ## Posting order
 
-Credit postings before debit postings within a transaction: the account that gave up value, then the account that took it.
+Debit postings before credit postings within a transaction: the account that took the value, then the account that gave it up.
 
 ## Worked examples
 
@@ -64,7 +64,7 @@ A conversion: each commodity sums to zero across the transaction, both legs sit 
 ```hledger
 2025-01-19 Example Exchange  ; activity: transfer, time: 10:15, timezone: UTC+08:00
     assets:cash                               100.00 USD
-    equity:conversions:HKD-USD:USD           -100.00 USD  ; rate: 7.78000
     equity:conversions:HKD-USD:HKD            778.00 HKD
+    equity:conversions:HKD-USD:USD           -100.00 USD  ; rate: 7.78000
     assets:banks:<bank-uuid>:HKD savings     -778.00 HKD
 ```

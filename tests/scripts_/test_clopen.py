@@ -11,11 +11,13 @@ from calendar import monthrange
 from collections.abc import Sequence
 from os import PathLike
 from pathlib import Path as StdPath
+from threading import Thread, current_thread
 
 import pytest
-from anyio import Path
+from anyio import Path, get_cancelled_exc_class
 
 from scripts import clopen
+from scripts.format import sort_props
 
 from ..test_utils import RunModuleHelper
 
@@ -64,7 +66,9 @@ async def test_clopen_happy_path(
     # stub the ledger folder and the hledger call
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -118,6 +122,61 @@ async def test_clopen_happy_path(
 
 
 @pytest.mark.anyio
+async def test_close_tags_match_the_formatter_ordering(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every boundary line close writes already has the formatter's tag order."""
+    ledger: Path = Path(tmp_path) / "ledger"
+    await (ledger / "2026-02").mkdir(parents=True)
+    await (ledger / "2026-03").mkdir(parents=True)
+    old_j: Path = ledger / "2026-02" / "self.journal"
+    new_j: Path = ledger / "2026-03" / "self.journal"
+    await old_j.write_text('include "preludes/self.journal"\n')
+    await new_j.write_text('include "preludes/self.journal"\n')
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
+
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
+        """Return boundary lines whose tags begin unsorted."""
+        closing = (
+            "2026-02-28 closing balances  ; timezone: UTC+08:00, activity:gift, "
+            "time: 12:00:00\n"
+            "    assets:bank  100.00 HKD = 100.00 HKD"
+        )
+        opening = (
+            "2026-03-01 opening balances  ; timezone: UTC+08:00, clopen:\n"
+            "    assets:bank  100.00 HKD = 100.00 HKD"
+        )
+        return (f"{closing}\n\n{opening}\n", "", 0)
+
+    monkeypatch.setattr(clopen, "run_hledger", fake_run_hledger)
+
+    args = clopen.Arguments(command="close", period="2026-02")
+    assert await clopen.main(args) == 0
+
+    closing_line = next(
+        line
+        for line in (await old_j.read_text()).splitlines()
+        if line.startswith("2026-02-28")
+    )
+    opening_line = next(
+        line
+        for line in (await new_j.read_text()).splitlines()
+        if line.startswith("2026-03-01")
+    )
+    assert closing_line == (
+        "2026-02-28 closing balances  ; activity: gift, clopen: , "
+        "time: 23:59:59, timezone: UTC+08:00"
+    )
+    assert opening_line == (
+        "2026-03-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00"
+    )
+    assert sort_props(closing_line) == closing_line
+    assert sort_props(opening_line) == opening_line
+
+
+@pytest.mark.anyio
 async def test_clopen_existing_closing_errors(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -134,7 +193,9 @@ async def test_clopen_existing_closing_errors(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -163,7 +224,9 @@ async def test_clopen_existing_opening_errors(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -190,7 +253,9 @@ async def test_clopen_missing_next_journal_appends_closing(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -240,7 +305,9 @@ async def test_clopen_alt_missing_next_still_processes_main(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -302,6 +369,67 @@ async def test_clopen_alt_missing_next_still_processes_main(
 
 
 @pytest.mark.anyio
+async def test_clopen_december_close_creates_next_year_folder(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A December close in the year layout writes its opening into the next year."""
+
+    ledger: Path = Path(tmp_path) / "ledger"
+    await (ledger / "2026" / "2026-12").mkdir(parents=True)
+    old_j: Path = ledger / "2026" / "2026-12" / "self.journal"
+    await old_j.write_text('include "preludes/self.journal"\n')
+
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
+
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
+        """Return canned closing/opening output for ``journal``."""
+
+        return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
+
+    monkeypatch.setattr(clopen, "run_hledger", fake_run_hledger)
+
+    args = clopen.Arguments(command="close", period="2026-12")
+    assert await clopen.main(args) == 0
+
+    new_j = ledger / "2027" / "2027-01" / "self.journal"
+    assert await new_j.exists()
+    assert not await (ledger / "2026" / "2027-01").exists()
+    assert "2027-01-01 opening balances" in await new_j.read_text()
+
+
+@pytest.mark.anyio
+async def test_clopen_december_close_keeps_flat_layout(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A December close in `ledger/YYYY-MM/` writes into the flat next folder."""
+
+    ledger: Path = Path(tmp_path) / "ledger"
+    await (ledger / "2026-12").mkdir(parents=True)
+    old_j: Path = ledger / "2026-12" / "self.journal"
+    await old_j.write_text('include "preludes/self.journal"\n')
+
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
+
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
+        """Return canned closing/opening output for ``journal``."""
+
+        return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
+
+    monkeypatch.setattr(clopen, "run_hledger", fake_run_hledger)
+
+    args = clopen.Arguments(command="close", period="2026-12")
+    assert await clopen.main(args) == 0
+
+    new_j = ledger / "2027-01" / "self.journal"
+    assert await new_j.exists()
+    assert "2027-01-01 opening balances" in await new_j.read_text()
+
+
+@pytest.mark.anyio
 async def test_clopen_no_journals(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -339,7 +467,9 @@ async def test_files_restrict_processed_journals(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -377,7 +507,9 @@ async def test_files_unmatched_name_processes_the_rest(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -419,7 +551,9 @@ async def test_files_empty_sequence_processes_nothing(
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
 
-    async def fake_run_hledger(journal: PathLike[str], *args: object):
+    async def fake_run_hledger(
+        journal: PathLike[str], *args: object
+    ) -> tuple[str, str, int]:
         """Return canned closing/opening output for ``journal``."""
 
         return (f"{CLOSING_TX}\n\n{OPENING_TX}\n", "", 0)
@@ -520,6 +654,14 @@ async def test_parser_invokes_main(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(called.get("args"), clopen.Arguments)
     assert called["args"].command == "close"
     assert called["args"].period == "2026-02"
+
+
+@pytest.mark.anyio
+async def test_close_rejects_a_day_in_the_period() -> None:
+    """A day is a typo for a month, and the guard rejects it before any journal is looked up."""
+
+    with pytest.raises(ValueError, match="period '2026-06-15' is not a YYYY-MM month"):
+        await clopen.main(clopen.Arguments(command="close", period="2026-06-15"))
 
 
 @pytest.mark.anyio
@@ -685,6 +827,13 @@ def _kinds(defects: Sequence[clopen.Defect]) -> list[tuple[str, str]]:
     return [(defect.month, defect.kind) for defect in defects]
 
 
+async def _defects(
+    journals: Sequence[PathLike[str]], now_month: str
+) -> Sequence[clopen.Defect]:
+    """Return the defects verifying ``journals`` reports, leaving pending aside."""
+    return (await clopen.verify_family(journals, now_month)).defects
+
+
 @pytest.mark.anyio
 async def test_clean_chain_reports_nothing(tmp_path: PathLike[str]) -> None:
     """A month whose opening and closing match its activity yields no defect."""
@@ -709,14 +858,14 @@ async def test_clean_chain_reports_nothing(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april, may], "2026-06")
+    defects = await _defects([april, may], "2026-06")
 
     assert list(defects) == []
 
 
 @pytest.mark.anyio
 async def test_missing_closing_reported(tmp_path: PathLike[str]) -> None:
-    """A month before the current one without a closing reports the omission."""
+    """A month before the newest closing that misses its closing reports it."""
 
     folder = StdPath(tmp_path) / "ledger" / "2026"
     april = _write_journal(
@@ -732,15 +881,16 @@ async def test_missing_closing_reported(tmp_path: PathLike[str]) -> None:
     assets:cash                      -10.00 HKD
 """,
     )
+    may = _write_journal(folder, "2026-05", _clean_month("2026-05", "90.00"))
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april, may], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "missing_closing")]
 
 
 @pytest.mark.anyio
 async def test_missing_opening_reported(tmp_path: PathLike[str]) -> None:
-    """A month before the current one without an opening reports the omission."""
+    """A closing with no opening reports the omission at or before the current month."""
 
     folder = StdPath(tmp_path) / "ledger" / "2026"
     april = _write_journal(
@@ -757,7 +907,7 @@ async def test_missing_opening_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "missing_opening")]
 
@@ -786,7 +936,7 @@ async def test_opening_mismatch_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april, may], "2026-06")
+    defects = await _defects([april, may], "2026-06")
 
     assert _kinds(defects) == [("2026-05", "opening_mismatch")]
     assert defects[0].detail == (
@@ -817,7 +967,7 @@ async def test_closing_incomplete_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "closing_incomplete")]
     assert defects[0].detail == "assets:bank: 50.00 HKD left unclosed"
@@ -851,7 +1001,7 @@ async def test_closing_amount_wrong_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "closing_not_zero")]
     assert defects[0].detail == ("assets:cash: expected -90.00 HKD, found -89.99 HKD")
@@ -882,7 +1032,7 @@ async def test_closing_without_zero_assertion_reported(
 """,
     )
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "closing_not_zero")]
     assert defects[0].detail == (
@@ -892,7 +1042,12 @@ async def test_closing_without_zero_assertion_reported(
 
 @pytest.mark.anyio
 async def test_future_month_boundary_reported(tmp_path: PathLike[str]) -> None:
-    """Boundaries in a month after the current one are unexpected."""
+    """Boundaries in a month after the current one are unexpected.
+
+    The future-month rule covers a closing that sits alone there too: the
+    closing-without-opening rule stops at the current month, so that closing is
+    reported as unexpected rather than as a missing opening.
+    """
 
     folder = StdPath(tmp_path) / "ledger" / "2026"
     april = _write_journal(
@@ -922,15 +1077,27 @@ async def test_future_month_boundary_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april, may], "2026-04")
+    august = _write_journal(
+        folder,
+        "2026-08",
+        """\
+2026-08-31 closing balances  ; clopen: , time: 23:59:59, timezone: UTC+08:00
+    assets:cash                       = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+
+    defects = await _defects([april, may, august], "2026-04")
 
     assert _kinds(defects) == [
         ("2026-05", "unexpected_boundary"),
         ("2026-05", "unexpected_boundary"),
+        ("2026-08", "unexpected_boundary"),
     ]
     assert [defect.detail for defect in defects] == [
         "closing balances transaction in a month after 2026-04",
         "opening balances transaction in a month after 2026-04",
+        "closing balances transaction in a month after 2026-04",
     ]
 
 
@@ -961,7 +1128,7 @@ async def test_closing_not_last_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "boundary_unordered")]
     assert defects[0].detail == "closing balances is not the last transaction"
@@ -986,7 +1153,7 @@ async def test_boundary_date_and_time_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [
         ("2026-04", "boundary_unordered"),
@@ -1000,7 +1167,12 @@ async def test_boundary_date_and_time_reported(tmp_path: PathLike[str]) -> None:
 
 @pytest.mark.anyio
 async def test_now_override_classifies_current_month(tmp_path: PathLike[str]) -> None:
-    """The current month keeps its closing optional; an earlier view requires it."""
+    """``--now`` decides which months may carry a boundary and which are pending.
+
+    A month at or before the current one that sits after both bounds expects
+    nothing and is reported as pending; the same month one step in the future
+    must carry no boundary, so it is neither a defect nor pending.
+    """
 
     folder = StdPath(tmp_path) / "ledger" / "2026"
     may = _write_journal(
@@ -1010,20 +1182,40 @@ async def test_now_override_classifies_current_month(tmp_path: PathLike[str]) ->
 2026-05-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
     assets:cash                      100.00 HKD = 100.00 HKD
     equity:opening/closing balances
-
-2026-05-20 lunch
-    expenses:food                     30.00 HKD
-    assets:cash                      -30.00 HKD
+""",
+    )
+    july = _write_journal(
+        folder,
+        "2026-07",
+        """\
+2026-07-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                      100.00 HKD = 100.00 HKD
+    equity:opening/closing balances
+""",
+    )
+    august = _write_journal(
+        folder,
+        "2026-08",
+        """\
+2026-08-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
 """,
     )
 
-    assert list(await clopen.verify_family([may], "2026-05")) == []
-    assert _kinds(await clopen.verify_family([may], "2026-06")) == [
-        ("2026-05", "missing_closing")
-    ]
-    assert _kinds(await clopen.verify_family([may], "2026-04")) == [
-        ("2026-05", "unexpected_boundary"),
-    ]
+    june_view = await clopen.verify_family([may, july, august], "2026-06")
+    assert _kinds(june_view.defects) == [("2026-07", "unexpected_boundary")]
+    assert list(june_view.pending) == []
+
+    july_view = await clopen.verify_family([may, july, august], "2026-07")
+    assert list(july_view.defects) == []
+    assert list(july_view.pending) == []
+
+    august_view = await clopen.verify_family([may, july, august], "2026-08")
+    assert list(august_view.defects) == []
+    assert august_view.pending == (
+        clopen.PendingMonths(journal="self.journal", months=("2026-08",)),
+    )
 
 
 @pytest.mark.anyio
@@ -1050,7 +1242,7 @@ async def test_closing_asserting_nonzero_reported(tmp_path: PathLike[str]) -> No
 """,
     )
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [
         ("2026-04", "closing_not_zero"),
@@ -1081,7 +1273,7 @@ async def test_closing_date_and_time_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [
         ("2026-04", "boundary_unordered"),
@@ -1100,20 +1292,72 @@ async def test_unreadable_journal_reported(tmp_path: PathLike[str]) -> None:
     folder = StdPath(tmp_path) / "ledger" / "2026"
     broken = _write_journal(folder, "2026-04", "2026-13-01 not a month\n")
 
-    defects = await clopen.verify_family([broken], "2026-06")
+    defects = await _defects([broken], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "unreadable")]
     assert defects[0].detail.startswith("hledger print exited 1: ")
 
 
+@pytest.mark.anyio
+async def test_an_unexpected_error_loading_a_journal_is_reported(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A journal that cannot be loaded is a defect, not a crash."""
+
+    async def _boom(*_args: object, **_kwargs: object) -> None:
+        """Raise a type the verifier does not list as an expected failure."""
+        raise RuntimeError("loader of the future")
+
+    monkeypatch.setattr(clopen, "load_journal", _boom)
+
+    journal = StdPath(tmp_path) / "2026-04" / "self.journal"
+
+    defects = await _defects([journal], "2026-06")
+
+    assert _kinds(defects) == [("2026-04", "unreadable")]
+    assert defects[0].detail == "loader of the future"
+
+
+@pytest.mark.anyio
+async def test_cancellation_while_loading_a_journal_propagates(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancelled scope must end the run, not become an unreadable defect."""
+
+    async def _cancel(*_args: object, **_kwargs: object) -> None:
+        """Raise the backend's cancellation error instead of loading the journal."""
+        raise get_cancelled_exc_class()("scope cancelled")
+
+    monkeypatch.setattr(clopen, "load_journal", _cancel)
+
+    with pytest.raises(get_cancelled_exc_class()):
+        await _defects([StdPath(tmp_path) / "2026-04" / "self.journal"], "2026-06")
+
+
+@pytest.mark.anyio
+async def test_an_interrupt_while_loading_a_journal_propagates(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process-level interrupt must end the run, not become an unreadable defect."""
+
+    async def _interrupt(*_args: object, **_kwargs: object) -> None:
+        """Raise a process-level interrupt instead of loading the journal."""
+        raise KeyboardInterrupt("interrupting load")
+
+    monkeypatch.setattr(clopen, "load_journal", _interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        await _defects([StdPath(tmp_path) / "2026-04" / "self.journal"], "2026-06")
+
+
 def _write_chain(folder: StdPath) -> list[StdPath]:
-    """Write one clean and one closing-less month, in two journal families."""
+    """Write one closing with no opening, in two journal families."""
     june = _write_journal(
         folder,
         "2026-06",
         """\
-2026-06-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
-    assets:cash                      100.00 HKD = 100.00 HKD
+2026-06-30 closing balances  ; clopen: , time: 23:59:59, timezone: UTC+08:00
+    assets:cash                       = 0.00 HKD
     equity:opening/closing balances
 """,
     )
@@ -1139,7 +1383,7 @@ async def test_verify_prints_defects_and_returns_one(
     assert code == 1
     printed = sorted(capsys.readouterr().out.splitlines())
     assert printed == sorted(
-        f"{journal.resolve()}:2026-06: missing_closing: no closing balances transaction"
+        f"{journal.resolve()}:2026-06: missing_opening: no opening balances transaction"
         for journal in journals
     )
 
@@ -1165,8 +1409,8 @@ async def test_verify_filters_by_period_and_file(
     assert code == 1
     assert capsys.readouterr().out.splitlines() == [
         (
-            f"{journals[0].resolve()}:2026-06: missing_closing: "
-            "no closing balances transaction"
+            f"{journals[0].resolve()}:2026-06: missing_opening: "
+            "no opening balances transaction"
         )
     ]
 
@@ -1206,6 +1450,75 @@ async def test_verify_returns_zero_when_clean(
 
 
 @pytest.mark.anyio
+async def test_verify_prints_pending_months_after_the_defects(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every pending line follows every defect line and never decides the exit code."""
+
+    ledger = StdPath(tmp_path) / "ledger"
+    _write_journal(ledger / "2026", "2026-06", _clean_month("2026-06", "0.00"))
+    _write_journal(
+        ledger / "2026",
+        "2026-07",
+        """\
+2026-07-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
+""",
+    )
+    august = _write_journal(
+        ledger / "2026",
+        "2026-08",
+        """\
+2026-08-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
+
+    code = await clopen.verify(clopen.Arguments(command="verify", now="2026-07"))
+
+    assert code == 1
+    assert capsys.readouterr().out.splitlines() == [
+        (
+            f"{august.resolve()}:2026-08: unexpected_boundary: "
+            "opening balances transaction in a month after 2026-07"
+        ),
+        "pending: self.journal: 2026-07",
+    ]
+
+
+@pytest.mark.anyio
+async def test_verify_prints_pending_months_without_failing(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A report of pending months alone prints them and returns zero."""
+
+    ledger = StdPath(tmp_path) / "ledger"
+    _write_journal(ledger / "2026", "2026-06", _clean_month("2026-06", "0.00"))
+    _write_journal(
+        ledger / "2026",
+        "2026-07",
+        """\
+2026-07-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
+""",
+    )
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: ledger)
+
+    code = await clopen.verify(clopen.Arguments(command="verify", now="2026-07"))
+
+    assert code == 0
+    assert capsys.readouterr().out == "pending: self.journal: 2026-07\n"
+
+
+@pytest.mark.anyio
 async def test_account_types_failure_reported(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1235,10 +1548,29 @@ async def test_account_types_failure_reported(
 
     monkeypatch.setattr(clopen, "run_hledger", fake_run_hledger)
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "unreadable")]
     assert defects[0].detail == "hledger accounts --types exited 2: boom"
+
+
+@pytest.mark.anyio
+async def test_cancellation_from_a_journal_run_propagates(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancelled scope must end the run, not become an unreadable defect."""
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    april = _write_journal(folder, "2026-04", _clean_month("2026-04", "0.00"))
+
+    async def _cancel(*_args: object, **_kwargs: object) -> None:
+        """Raise the backend's cancellation error instead of returning accounts."""
+        raise get_cancelled_exc_class()("scope cancelled")
+
+    monkeypatch.setattr(clopen, "_closed_accounts", _cancel)
+
+    with pytest.raises(get_cancelled_exc_class()):
+        await _defects([april], "2026-06")
 
 
 @pytest.mark.anyio
@@ -1272,7 +1604,7 @@ async def test_invalid_hledger_output_reported(
 
     monkeypatch.setattr(clopen, "run_hledger", fake_run_hledger)
 
-    defects = await clopen.verify_family([april], "2026-06")
+    defects = await _defects([april], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "unreadable")]
     assert defects[0].detail.startswith(detail)
@@ -1314,23 +1646,34 @@ async def test_parser_builds_verify_arguments(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.anyio
-async def test_current_month_missing_opening_reported(tmp_path: PathLike[str]) -> None:
-    """The current month needs its opening but not its closing."""
+async def test_current_month_may_open_without_closing(tmp_path: PathLike[str]) -> None:
+    """The current month may open and leave its closing to the month that trades in it.
+
+    No later month has opened, so the current month is the newest opening and
+    no month at or before the opening bound follows it. Moving the view back one
+    month makes the same opening a boundary in a future month, which is the one
+    thing a future month must not carry.
+    """
 
     folder = StdPath(tmp_path) / "ledger" / "2026"
     june = _write_journal(
         folder,
         "2026-06",
         """\
+2026-06-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+
 2026-06-10 lunch
     expenses:food                     10.00 HKD
     assets:cash                      -10.00 HKD
 """,
     )
 
-    defects = await clopen.verify_family([june], "2026-06")
-
-    assert _kinds(defects) == [("2026-06", "missing_opening")]
+    assert list(await _defects([june], "2026-06")) == []
+    assert _kinds(await _defects([june], "2026-05")) == [
+        ("2026-06", "unexpected_boundary")
+    ]
 
 
 @pytest.mark.anyio
@@ -1346,7 +1689,7 @@ async def test_journal_families_are_not_compared(tmp_path: PathLike[str]) -> Non
         _clean_month("2026-04", "500.00"),
     )
 
-    defects = await clopen.verify_family([main_journal, alternatives], "2026-05")
+    defects = await _defects([main_journal, alternatives], "2026-05")
 
     assert list(defects) == []
 
@@ -1374,7 +1717,7 @@ async def test_duplicate_boundary_reported(tmp_path: PathLike[str]) -> None:
 """,
     )
 
-    defects = await clopen.verify_family([april], "2026-05")
+    defects = await _defects([april], "2026-05")
 
     assert _kinds(defects) == [("2026-04", "boundary_unordered")]
     assert defects[0].detail == "2 closing balances transactions"
@@ -1389,7 +1732,7 @@ async def test_unreadable_month_breaks_the_chain(tmp_path: PathLike[str]) -> Non
     april = _write_journal(folder, "2026-04", "2026-13-01 not a month\n")
     may = _write_journal(folder, "2026-05", _clean_month("2026-05", "500.00"))
 
-    defects = await clopen.verify_family([march, april, may], "2026-06")
+    defects = await _defects([march, april, may], "2026-06")
 
     assert _kinds(defects) == [("2026-04", "unreadable")]
 
@@ -1410,10 +1753,327 @@ async def test_malformed_month_directory_reported(
     folder = StdPath(tmp_path) / "ledger" / "2026"
     journal = _write_journal(folder, month, _clean_month("2026-04", "90.00"))
 
-    defects = await clopen.verify_family([journal], "2026-06")
+    defects = await _defects([journal], "2026-06")
 
     assert _kinds(defects) == [(month, "unreadable")]
     assert defects[0].detail == detail
+
+
+@pytest.mark.anyio
+async def test_a_dormant_stream_needs_no_closing_after_its_last_one(
+    tmp_path: PathLike[str],
+) -> None:
+    """A stream that stopped trading may end on an opening and nothing else.
+
+    Its opening bound reaches 2026-06 and its closing bound stops at 2026-04,
+    so the month sits after the closing bound and needs no closing.
+    """
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    april = _write_named(
+        folder, "2026-04", "self.alternatives.journal", _clean_month("2026-04", "0.00")
+    )
+    june = _write_named(
+        folder,
+        "2026-06",
+        "self.alternatives.journal",
+        """\
+2026-06-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+
+    defects = await _defects([april, june], "2026-12")
+
+    assert list(defects) == []
+
+
+@pytest.mark.anyio
+async def test_a_gap_before_the_newest_closed_month_is_still_a_defect(
+    tmp_path: PathLike[str],
+) -> None:
+    """A month between two closed ones without a closing keeps its defect."""
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    april = _write_named(
+        folder, "2026-04", "self.alternatives.journal", _clean_month("2026-04", "0.00")
+    )
+    may = _write_named(
+        folder,
+        "2026-05",
+        "self.alternatives.journal",
+        """\
+2026-05-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+    june = _write_named(
+        folder, "2026-06", "self.alternatives.journal", _clean_month("2026-06", "0.00")
+    )
+
+    defects = await _defects([april, may, june], "2026-12")
+
+    assert _kinds(defects) == [("2026-05", "missing_closing")]
+
+
+@pytest.mark.anyio
+async def test_months_after_the_newest_bound_are_pending(
+    tmp_path: PathLike[str],
+) -> None:
+    """A family closed in June and transcribed no further reports nothing.
+
+    The months after the newest boundary carry transactions but no boundary of
+    their own, because they are not transcribed yet: each one is pending, never
+    a defect.
+    """
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    june = _write_journal(folder, "2026-06", _clean_month("2026-06", "0.00"))
+    later = [
+        _write_journal(
+            folder,
+            month,
+            f"""\
+{month}-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
+""",
+        )
+        for month in ("2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12")
+    ]
+
+    report = await clopen.verify_family([june, *later], "2026-12")
+
+    assert list(report.defects) == []
+    assert report.pending == (
+        clopen.PendingMonths(
+            journal="self.journal",
+            months=(
+                "2026-07",
+                "2026-08",
+                "2026-09",
+                "2026-10",
+                "2026-11",
+                "2026-12",
+            ),
+        ),
+    )
+
+
+@pytest.mark.anyio
+async def test_bounds_ignore_months_after_the_current_month(
+    tmp_path: PathLike[str],
+) -> None:
+    """A future month sets no bound, so it asks nothing of the months before it.
+
+    2026-08 opens while the current month is 2026-05: were that opening allowed
+    to set the opening bound, 2026-05 would owe an opening. It sets nothing, so
+    2026-05 is after both bounds and pending, and the future opening is the one
+    boundary the future-month rule reports.
+    """
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    may = _write_journal(
+        folder,
+        "2026-05",
+        """\
+2026-05-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
+""",
+    )
+    august = _write_journal(
+        folder,
+        "2026-08",
+        """\
+2026-08-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+
+    report = await clopen.verify_family([may, august], "2026-05")
+
+    assert _kinds(report.defects) == [("2026-08", "unexpected_boundary")]
+    assert report.pending == (
+        clopen.PendingMonths(journal="self.journal", months=("2026-05",)),
+    )
+
+
+@pytest.mark.anyio
+async def test_a_forgotten_opening_before_the_newest_opening_is_reported(
+    tmp_path: PathLike[str],
+) -> None:
+    """A month at or before the newest opening that never opened is a defect.
+
+    2026-07 carries activity and no boundary while 2026-08 opens, so the
+    opening bound reaches past it and its missing opening is reported; the
+    closing bound stops at 2026-06, so no closing is asked of it.
+    """
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    june = _write_journal(folder, "2026-06", _clean_month("2026-06", "0.00"))
+    july = _write_journal(
+        folder,
+        "2026-07",
+        """\
+2026-07-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
+""",
+    )
+    august = _write_journal(
+        folder,
+        "2026-08",
+        """\
+2026-08-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+
+    report = await clopen.verify_family([june, july, august], "2026-08")
+
+    assert _kinds(report.defects) == [("2026-07", "missing_opening")]
+    assert list(report.pending) == []
+
+
+@pytest.mark.anyio
+async def test_a_forgotten_closing_before_the_newest_closing_is_reported(
+    tmp_path: PathLike[str],
+) -> None:
+    """A month at or before the newest closing that never closed is a defect.
+
+    2026-07 opens and never closes while 2026-08 closes, so the closing bound
+    reaches past it; its opening is present, so the omission is the only defect.
+    """
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    june = _write_journal(folder, "2026-06", _clean_month("2026-06", "0.00"))
+    july = _write_journal(
+        folder,
+        "2026-07",
+        """\
+2026-07-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+    august = _write_journal(folder, "2026-08", _clean_month("2026-08", "0.00"))
+
+    report = await clopen.verify_family([june, july, august], "2026-09")
+
+    assert _kinds(report.defects) == [("2026-07", "missing_closing")]
+    assert list(report.pending) == []
+
+
+@pytest.mark.anyio
+async def test_a_stream_that_never_closed_lists_every_month_as_pending(
+    tmp_path: PathLike[str],
+) -> None:
+    """A family with no boundary anywhere expects none, and says so as pending.
+
+    Neither bound exists, so every month at or before the current one lies
+    after both: the verifier asks for no block and lists each month as pending.
+    """
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    journals = [
+        _write_journal(
+            folder,
+            month,
+            f"""\
+{month}-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
+""",
+        )
+        for month in ("2026-04", "2026-05", "2026-06")
+    ]
+
+    report = await clopen.verify_family(journals, "2026-06")
+
+    assert list(report.defects) == []
+    assert report.pending == (
+        clopen.PendingMonths(
+            journal="self.journal", months=("2026-04", "2026-05", "2026-06")
+        ),
+    )
+
+
+@pytest.mark.anyio
+async def test_a_closing_without_an_opening_is_reported_before_both_bounds(
+    tmp_path: PathLike[str],
+) -> None:
+    """A month that closes without opening is a defect even before both bounds.
+
+    2026-05 closes without opening while 2026-06 carries both blocks, so the
+    month sits at neither bound and the closing-without-opening rule is the only
+    thing that reports it.
+    """
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    may = _write_journal(
+        folder,
+        "2026-05",
+        """\
+2026-05-31 closing balances  ; clopen: , time: 23:59:59, timezone: UTC+08:00
+    assets:cash                       = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+    june = _write_journal(folder, "2026-06", _clean_month("2026-06", "0.00"))
+
+    report = await clopen.verify_family([may, june], "2026-06")
+
+    assert _kinds(report.defects) == [("2026-05", "missing_opening")]
+    assert list(report.pending) == []
+
+
+@pytest.mark.anyio
+async def test_each_journal_family_computes_its_own_bounds(
+    tmp_path: PathLike[str],
+) -> None:
+    """One family's bounds never decide the presence rule of another.
+
+    The main family closes in 2026-06, so its own months must close through
+    that month; the alternatives family opens in 2026-04 and closes nowhere, so
+    its 2026-05 journal expects neither block and is reported as pending. A
+    bound shared between the two families would have demanded both blocks of
+    that month.
+    """
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    main_journal = _write_journal(folder, "2026-06", _clean_month("2026-06", "0.00"))
+    april = _write_named(
+        folder,
+        "2026-04",
+        "self.alternatives.journal",
+        """\
+2026-04-01 opening balances  ; clopen: , time: 00:00:00, timezone: UTC+08:00
+    assets:cash                        0.00 HKD = 0.00 HKD
+    equity:opening/closing balances
+""",
+    )
+    may = _write_named(
+        folder,
+        "2026-05",
+        "self.alternatives.journal",
+        """\
+2026-05-10 lunch
+    expenses:food                     10.00 HKD
+    assets:cash                      -10.00 HKD
+""",
+    )
+
+    report = await clopen.verify_family([main_journal, april, may], "2026-12")
+
+    assert list(report.defects) == []
+    assert report.pending == (
+        clopen.PendingMonths(journal="self.alternatives.journal", months=("2026-05",)),
+    )
 
 
 @pytest.mark.anyio
@@ -1460,10 +2120,16 @@ async def test_main0_reports_argument_errors(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A rejected argument exits non-zero with one line naming it."""
+    """A rejected argument exits non-zero with one line naming it.
+
+    The month is passed explicitly, so the run never reads the checkout's own
+    last commit date to find it: the test then depends on the parser alone.
+    """
 
     monkeypatch.setattr(clopen, "get_ledger_folder", lambda: StdPath(tmp_path))
-    monkeypatch.setattr(clopen.sys, "argv", ["clopen", "verify", "2026-1"])
+    monkeypatch.setattr(
+        clopen.sys, "argv", ["clopen", "verify", "2026-1", "--now", "2026-01"]
+    )
 
     with pytest.raises(SystemExit) as exit_info:
         await clopen.main0()
@@ -1472,3 +2138,52 @@ async def test_main0_reports_argument_errors(
     assert capsys.readouterr().err == (
         "error: period '2026-1' is not a YYYY-MM month\n"
     )
+
+
+@pytest.mark.anyio
+async def test_the_current_month_is_read_off_the_event_loop(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The git read that derives the month runs in a worker thread.
+
+    ``verify`` runs under anyio and ``resolve_now_month`` shells out to git, so
+    a call made on the loop's own thread stalls every other task for the length
+    of that subprocess. The ledger folder holds no journal, so the run reaches
+    the helper and then reports an empty chain.
+    """
+    loop_thread = current_thread()
+    seen: list[Thread] = []
+
+    def record(explicit: str | None) -> str:
+        """Record the thread the month is resolved on, and answer one month."""
+        seen.append(current_thread())
+        return "2026-06"
+
+    monkeypatch.setattr(clopen, "get_ledger_folder", lambda: StdPath(tmp_path))
+    monkeypatch.setattr(clopen, "resolve_now_month", record)
+
+    code = await clopen.verify(clopen.Arguments(command="verify"))
+
+    assert code == 0
+    assert [thread is loop_thread for thread in seen] == [False]
+
+
+@pytest.mark.anyio
+async def test_an_unexpected_error_from_a_journal_run_is_reported(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A journal run that raises an unlisted type still exits through the error path."""
+
+    folder = StdPath(tmp_path) / "ledger" / "2026"
+    april = _write_journal(folder, "2026-04", _clean_month("2026-04", "0.00"))
+
+    async def _boom(*_args: object, **_kwargs: object) -> None:
+        """Raise a type the verifier does not list as an expected failure."""
+        raise RuntimeError("hledger wrapper of the future")
+
+    monkeypatch.setattr(clopen, "_closed_accounts", _boom)
+
+    defects = await _defects([april], "2026-06")
+
+    assert [defect.kind for defect in defects] == ["unreadable"]
+    assert defects[0].detail == "hledger wrapper of the future"

@@ -42,7 +42,7 @@ applyTo: "**"
 Hooks are declared in `prek.toml` and installed by `bun install`.
 
 - `commit-msg` runs commitlint, which is what rejects a malformed message before the commit exists.
-- `pre-commit` runs the pre-commit-hooks baseline (case conflicts, shebang executability, illegal Windows names, merge conflicts, symlinks, private keys, end-of-file and byte-order fixes, `name-tests-test` with `--pytest-test-first`, and `trailing-whitespace` with the Markdown line-break extension), `check-dependabot`, `check-github-workflows`, `markdownlint-cli2 --fix --no-globs`, `uv-lock`, `ruff-check --fix`, `ruff-format`, `ty`, `prettier --write` over the code and data files, and the journal formatter.
+- `pre-commit` runs the `pre-commit-hooks` baseline that `prek.toml` lists, then `check-dependabot`, `check-github-workflows`, `markdownlint-cli2 --fix --no-globs`, `uv-lock`, `ruff-check --fix`, `ruff-format`, `ty`, `prettier --write` over the code and data files, and the journal formatter.
 - `pre-push` runs `bun run test` through the local `test-bun` hook, with `pass_filenames = false` and `always_run = true`, so a push runs the whole suite rather than the files it touches.
 
 A hook that declares a `files` glob receives the matching paths appended to its command. The journal formatter declares `ledger/<year>/<year>-<month>/**/*.journal` and runs the `scripts.format` module under `uv run --locked`, whose positional `files` argument restricts the run to those journals; to format chosen journals, name them after the module, as `uv run --locked -m scripts.format <path>`. A hook that must ignore paths, such as the test hook, sets `pass_filenames = false`.

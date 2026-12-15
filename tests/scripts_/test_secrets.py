@@ -13,6 +13,7 @@ from json import dumps
 from os import PathLike, fspath
 from pathlib import Path
 from socket import SOCK_STREAM, socket
+from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory, gettempdir
 from threading import Thread
 from typing import cast
@@ -53,6 +54,21 @@ def _wire(op: str, key: str | None, value: str | None) -> bytes:
     """Build an expected request line from the protocol's three fields."""
     line = dumps({"op": op, "key": key, "value": value}, separators=(",", ":"))
     return (line + "\n").encode("utf-8")
+
+
+def _assert_unreachable(out: str, path: Path) -> None:
+    """Assert the pause line and one line naming ``path`` with the OS error."""
+    lines = out.splitlines()
+    assert len(lines) == 2, "an unreachable daemon prints the pause line and one more"
+    assert lines[0] == secrets.PAUSE_LINE, (
+        "the pause line must stay first and unchanged"
+    )
+    assert lines[1].startswith(f"daemon at {path} failed: "), (
+        "the second line must name the socket path the client tried"
+    )
+    assert "No such file or directory" in lines[1], (
+        "the second line must carry the OS error"
+    )
 
 
 class FakeDaemon:
@@ -177,6 +193,30 @@ def test_list_main_missing_file_exits_three(
     assert capsys.readouterr().out == ""
 
 
+def test_a_mapping_that_cannot_be_read_exits_three(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A mapping that cannot be parsed or decoded is a file failure, not a traceback."""
+    not_a_mapping = Path(tmp_path) / "mappings.yml"
+    not_a_mapping.write_text("- not\n- a mapping\n", encoding="utf-8")
+    truncated = Path(tmp_path) / "truncated.yml"
+    truncated.write_text("first: [unclosed\n", encoding="utf-8")
+    undecodable = Path(tmp_path) / "undecodable.yml"
+    undecodable.write_bytes(b"\xff\xfe")
+
+    for mapping in (not_a_mapping, truncated, undecodable):
+        monkeypatch.setattr(secrets, "MAPPING_FILE", mapping)
+        for argv in (["list"], ["grep", "."]):
+            assert secrets.main(argv) == 3, f"{argv} must report an unreadable mapping"
+            captured = capsys.readouterr()
+            assert captured.out == ""
+            assert captured.err.startswith("error: "), (
+                "the failure must print an `error:` line"
+            )
+
+
 def test_get_main_sends_request_and_prints_value(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -273,16 +313,28 @@ def test_locked_response_exits_four_with_exact_line(
             assert captured.err == ""
 
 
-def test_absent_daemon_exits_three_with_pause_line(
+def test_absent_daemon_exits_three_with_pause_line_and_path(
     tmp_path: PathLike[str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A socket that cannot be reached is an IO failure with code 3 and one pause line."""
-    monkeypatch.setattr(secretsd, "socket_path", lambda: Path(tmp_path) / "absent")
+    """A socket that cannot be reached prints the pause line and the path it tried."""
+    absent = Path(tmp_path) / "absent"
+    monkeypatch.setattr(secretsd, "socket_path", lambda: absent)
     assert secrets.get_main(FIRST_KEY) == 3
     captured = capsys.readouterr()
-    assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    _assert_unreachable(captured.out, absent)
+    assert captured.err == ""
+
+
+def test_status_reports_an_unreachable_daemon_with_its_path(
+    tmp_path: PathLike[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Status names the socket it could not reach and keeps exit code 3."""
+    absent = Path(tmp_path) / "absent"
+    assert secrets.status_main(path=absent) == 3
+    captured = capsys.readouterr()
+    _assert_unreachable(captured.out, absent)
     assert captured.err == ""
 
 
@@ -329,3 +381,71 @@ def test_main_dispatches_list_and_rejects_unknown_command(
 def test_migrate_command_is_retired() -> None:
     """The one-off migration is documented for the owner, not exposed as a command."""
     assert secrets.main(["migrate", "source.yml"]) == 2
+
+
+def test_a_malformed_mapping_exits_three_with_the_pause_line(
+    tmp_path: PathLike[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An unreadable mapping is an IO failure, not a traceback."""
+    bad = Path(tmp_path) / "mappings.yml"
+    bad.write_text("not: [valid", encoding="utf-8")
+
+    def broken(args: list[str], input: str | None = None) -> str:
+        """Return the document the daemon cannot read as string pairs."""
+        return bad.read_text(encoding="utf-8")
+
+    assert (
+        secrets.daemon_main(file=bad, path=Path(tmp_path) / "s.sock", runner=broken)
+        == 3
+    )
+    captured = capsys.readouterr()
+    assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    assert captured.err.startswith("error: ")
+
+
+def test_a_mapping_that_cannot_be_decrypted_exits_three(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A sops refusal at daemon start is an IO failure, not a traceback."""
+
+    def failing(args: list[str], input: str | None = None) -> str:
+        """Raise what sops reports when it cannot decrypt the mapping."""
+        raise CalledProcessError(1, ["injected-marker"])
+
+    monkeypatch.setattr(secrets, "_run_sops", failing)
+    assert secrets.daemon_main(file=FIXTURE, path=Path(tmp_path) / "s.sock") == 3
+    captured = capsys.readouterr()
+    assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    assert "injected-marker" in captured.err, "the monkeypatch must reach the runner"
+    assert captured.err.startswith("error: "), "the failure must print an `error:` line"
+    assert captured.err.count("\n") == 1, "a traceback would print more"
+
+
+def test_a_non_uuid_key_is_reported_without_a_traceback(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A key that is not a UUID is an error line, not a pydantic traceback."""
+    assert secrets.main(["get", "not-a-uuid"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "error: key 'not-a-uuid' is not a UUID\n"
+
+
+def test_daemon_main_reads_the_default_mapping_when_it_runs(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A moved module constant reaches serve, so the default is read at call time."""
+    calls: list[dict[str, object]] = []
+
+    def serve(**kwargs: object) -> None:
+        """Record the arguments passed to the daemon."""
+        calls.append(kwargs)
+
+    moved = Path(tmp_path) / "moved.yml"
+    monkeypatch.setattr(secrets, "MAPPING_FILE", moved)
+    monkeypatch.setattr(secrets.secretsd, "serve", serve)
+
+    assert secrets.daemon_main() == 0
+    assert calls[0]["file"] == moved, "the default mapping must be read at call time"

@@ -8,7 +8,7 @@ The owner starts `uv run --locked -m scripts.secrets daemon` with the decryption
 
 `bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status` need the daemon. `set` reads the value from one stdin line, never from argv.
 
-A missing socket exits 3. An expired or locked daemon exits 4. Both print `Values are unavailable. Pause and wait for the owner to start or restart scripts.secrets daemon.` Agents do not retry with their own keys.
+A missing socket exits 3, and so does a socket path that holds something other than a socket. An expired or locked daemon exits 4. Both print `Values are unavailable. Pause and wait for the owner to start or restart scripts.secrets daemon.` A socket with no daemon listening follows that line with the path it tried and the OS error, so a client and a daemon started on different paths are visible. A daemon start that refuses because another daemon already owns the socket path exits 3, so a second start never disturbs the one serving. Agents do not retry with their own keys. `list`, `grep`, and `daemon` exit 3 on a mapping they cannot read or parse. A reload failure reports `refresh failed` and exits 1, except after a write, which reports the pair below: a sops refusal or crash, text that is not a mapping, and a vanished or unreadable file all take those paths. A write that does not land reports `write failed` and exits 1. A write reports `write applied, refresh failed` when the change landed and the cache could not be reloaded, and that answer exits 1.
 
 ## Owner steps
 
@@ -27,7 +27,7 @@ sops --config .sops.yaml encrypt \
   /path/to/flattened.yml
 ```
 
-Check that the encrypted file ends with a byte `0a`. Then run `bun run secrets list` and confirm the key count and UUIDs. Remove the temporary plaintext through your own safe process; no agent opens, stages, or commits it.
+Check that the encrypted file ends with a byte `0a`. Then run `bun run secrets list` and confirm the key count and UUIDs. Then decrypt the new file yourself and compare every value against the flattened plaintext you started from, because `list` shows keys and cannot show that a value survived the round trip. Delete the plaintext only after that comparison. Remove the temporary plaintext through your own safe process; no agent opens, stages, or commits it.
 
 To rotate recipients, edit `.sops.yaml`, then run `sops updatekeys secrets/mappings.yml` while unlocked.
 

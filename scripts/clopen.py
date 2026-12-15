@@ -16,25 +16,33 @@ month, and reports every boundary defect as one ``journal:month: kind: detail``
 line. ``hledger check`` passes on a ledger whose monthly chain is broken,
 because a month that never received its ``closing balances`` transaction simply
 lets the balances roll forward: no assertion is violated, so nothing else
-notices, and this subcommand is the tool that does. Months before the current
-month need both boundaries, the current month needs only its opening, and later
-months must carry neither. On top of that presence rule, the boundaries are
-checked in content: the opening must sit first in the month and the closing
-last, every closing posting must assert a zero balance, every asset, cash, and
-liability account with a non-zero balance must be zeroed by the closing, and
-each month's opening must negate the closing of the month before it in the same
+notices, and this subcommand is the tool that does. Each journal family keeps
+its own two bounds, taken from its months at or before the current one: every
+month at or before the newest opening must open, every month at or before the
+newest closing must close, and a month after both expects neither, because the
+family has stopped trading there. A month that closes without opening is a
+defect at or before the current month, and a month after the current one must
+carry neither block. The months after both bounds are printed after the defects
+as one ``pending:`` line for each family that has pending months: information,
+never a defect, and never part of the exit code. On top of that presence rule,
+the boundaries are checked in
+content: the opening must sit first in the month and the closing last, every
+closing posting must assert a zero balance, every asset, cash, and liability
+account with a non-zero balance must be zeroed by the closing, and each
+month's opening must negate the closing of the month before it in the same
 journal family. A month whose journal cannot be read reports that one defect
 and breaks the chain, so its neighbours are never compared across the gap.
 
 ``verify`` is read-only by construction: it never writes a journal, never
 touches the run cache, and never repairs what it reports. Every argument and
 every environment failure is an error, not a defect: the exit code is ``0`` for
-a clean chain and ``1`` for defects or for any error, printed as declared for
-the period, the filenames, and the derived current month. The current month
-comes from the committer date of the last commit (``git log -1 --format=%cI``)
-rather than the author date, because a rebase, amend, or cherry-pick advances
-the committer date, so it tracks when the record actually landed, whereas an
-author date can survive a rebase for months.
+a clean chain, ``1`` for defects or for any error, and ``2`` for a command line
+the parser rejects. ``verify`` lists a count of the journals it read and the
+current month it judged them against. The current month comes from the
+committer date of the last commit (``git log -1 --format=%cI``) rather than the
+author date, because a rebase, amend, or cherry-pick advances the committer
+date, so it tracks when the record actually landed, whereas an author date can
+survive a rebase for months.
 
 Usage example:
 
@@ -77,10 +85,11 @@ from os import PathLike, fspath
 from pathlib import Path as StdPath
 from typing import final
 
-from anyio import Path
+from anyio import Path, get_cancelled_exc_class, to_thread
 from asyncer import runnify
 from pydantic import BaseModel, ConfigDict, RootModel, ValidationError
 
+from .format import sort_props
 from .utils.cache import JournalRunContext
 from .utils.files import file_update_if_changed, get_ledger_folder, get_script_folder
 from .utils.hledger import MONTH_PATTERN, HledgerRunError, first_line, run_hledger
@@ -97,6 +106,8 @@ from .utils.journals import (
 __all__ = (
     "Arguments",
     "Defect",
+    "PendingMonths",
+    "VerifyReport",
     "close",
     "main",
     "parser",
@@ -450,7 +461,8 @@ async def _process_journal(journal: PathLike[str]) -> None:
 
         The tags we care about are ``clopen:``, ``time: <time_tag>`` and
         ``timezone: UTC+08:00``.  They are appended to any existing comment
-        and then sorted alphabetically by key so the output is deterministic.
+        and then ordered by :func:`scripts.format.sort_props`, so a written
+        line already passes the formatter's check.
         """
         lines = tx.splitlines()
         if not lines:
@@ -461,29 +473,14 @@ async def _process_journal(journal: PathLike[str]) -> None:
             comment = comment.strip()
         else:
             code, comment = first, ""
-        parts = [p.strip() for p in comment.split(",") if p.strip()]
-        # add or overwrite clopen/time/timezone
-        tags: dict[str, str] = {
-            "clopen": "",
-            "time": time_tag,
-            "timezone": "UTC+08:00",
-        }
-        # remove existing occurrences of those keys
-        new_parts: list[str] = []
-        for part in parts:
-            key = part.split(":", 1)[0].strip()
-            if key in tags:
-                continue
-            new_parts.append(part)
-        # add canonical tags
-        for k, v in tags.items():
-            if v == "":
-                new_parts.append(f"{k}:")
-            else:
-                new_parts.append(f"{k}: {v}")
-        # sort by key
-        new_parts.sort(key=lambda x: x.split(":", 1)[0].strip())
-        lines[0] = f"{code}  ; {', '.join(new_parts)}"
+        replaced = {"clopen", "time", "timezone"}
+        new_parts = [
+            part
+            for part in (p.strip() for p in comment.split(","))
+            if part and part.split(":", 1)[0].strip() not in replaced
+        ]
+        new_parts.extend(("clopen:", f"time: {time_tag}", "timezone: UTC+08:00"))
+        lines[0] = sort_props(f"{code}  ; {', '.join(new_parts)}")
         return "\n".join(lines)
 
     closing = _rewrite_date(closing, closing_date)
@@ -505,10 +502,13 @@ async def _process_journal(journal: PathLike[str]) -> None:
 
     # determine location of next-month journal.  the repository supports
     # two layouts: `ledger/YYYY/YYYY-MM/` and `ledger/YYYY-MM/`.  in the first
-    # case `p.parent.parent` already points at the ``YYYY`` folder; in the
-    # second it points at the ledger root.  appending the ``YYYY-MM`` segment
-    # to whatever is returned gives the correct directory in both cases.
-    next_folder = p.parent.parent / f"{next_year:04d}-{next_month:02d}"
+    # case `p.parent.parent` points at the closing year's folder, so a December
+    # close has to step up one folder and name the next year; in the second
+    # `p.parent.parent` is the ledger root and takes the next month directly.
+    leader = p.parent.parent
+    if leader.name == p.parent.name[:4]:
+        leader = leader.parent / f"{next_year:04d}"
+    next_folder = leader / f"{next_year:04d}-{next_month:02d}"
     next_journal = next_folder / p.name
 
     next_exists = await Path(next_journal).exists()
@@ -576,17 +576,17 @@ async def close(args: Arguments) -> int:
     of them failed; the caller exits with that code.
 
     Raises:
-        ValueError: When ``args.period`` is absent. The parser requires the
-            positional, so only a programmatic caller can reach this.
+        ValueError: When ``args.period`` is absent or is not a ``YYYY-MM`` month.
     """
 
-    if args.period is None:
+    period = resolve_period(args.period)
+    if period is None:
         raise ValueError("close needs a month to close")
 
     folder = get_ledger_folder()
 
     journals = await find_monthly_journals(folder, None)
-    start = parse_period_start(args.period)
+    start = parse_period_start(period)
     # ``parse_period_end`` returns the start of the last day which would
     # accidentally exclude the journal when passed through
     # ``filter_journals_between`` (which compares against the month's end).
@@ -664,23 +664,116 @@ class Defect:
     detail: str
 
 
+@final
+@dataclass(
+    init=True,
+    repr=True,
+    eq=True,
+    order=False,
+    unsafe_hash=False,
+    frozen=True,
+    match_args=True,
+    kw_only=True,
+    slots=True,
+)
+class PendingMonths:
+    """Months one journal family expects no boundary from.
+
+    Attributes:
+        journal: The journal filename that names the family, such as
+            ``self.journal``.
+        months: The ``YYYY-MM`` months after both of the family's bounds and at
+            or before the current month, in ascending order.
+    """
+
+    journal: str
+    months: tuple[str, ...]
+
+
+@final
+@dataclass(
+    init=True,
+    repr=True,
+    eq=True,
+    order=False,
+    unsafe_hash=False,
+    frozen=True,
+    match_args=True,
+    kw_only=True,
+    slots=True,
+)
+class VerifyReport:
+    """What one verification run found.
+
+    Attributes:
+        defects: Every boundary defect, sorted by month, journal, kind, and
+            detail.
+        pending: The months each family expects no boundary from, one entry per
+            family that has pending months, in filename order.
+    """
+
+    defects: tuple[Defect, ...]
+    pending: tuple[PendingMonths, ...]
+
+
+def _bounds(
+    months: Sequence[tuple[str, bool, bool]], now_month: str
+) -> tuple[str | None, str | None]:
+    """Return the newest month each block of a family reaches, up to ``now_month``.
+
+    Each entry is a month, whether it carries an opening block, and whether it
+    carries a closing block. The opening bound is the newest month that opens,
+    so every month at or before it must open; the closing bound is the newest
+    month that closes, so every month at or before it must close. A month after
+    both bounds expects neither block, because the family has stopped trading
+    there. A family that opens nowhere, or closes nowhere, has no bound on that
+    side, which puts every month after it. A month whose journal cannot be read
+    contributes no entry, so it never sets a bound, and it still reports its own
+    defect.
+    """
+    current = [entry for entry in months if entry[0] <= now_month]
+    return (
+        max((month for month, has_opening, _ in current if has_opening), default=None),
+        max((month for month, _, has_closing in current if has_closing), default=None),
+    )
+
+
+def _after_both_bounds(
+    month: str, opening_bound: str | None, closing_bound: str | None
+) -> bool:
+    """Return whether ``month`` lies after both bounds, where ``None`` is no bound."""
+    return (opening_bound is None or month > opening_bound) and (
+        closing_bound is None or month > closing_bound
+    )
+
+
 async def verify_family(
     journals: Sequence[PathLike[str]], now_month: str
-) -> Sequence[Defect]:
-    """Verify the boundary chain of ``journals`` and return every defect found.
+) -> VerifyReport:
+    """Verify the boundary chain of ``journals`` and return what was found.
 
     Journals are grouped by filename, since ``self.journal`` and
     ``self.alternatives.journal`` are separate chains, and each group is walked
     in month order so that a month's opening can be compared with the closing
-    of the month before it in the same chain. ``now_month`` decides which
-    boundaries must be present, which may be present, and which must be absent.
+    of the month before it in the same chain. Each family gets two bounds of
+    its own, taken from its months at or before ``now_month``: the newest month
+    that opens, and the newest month that closes. A month at or before either
+    bound must carry that block, a month after both expects neither, and a
+    month that closes without opening is a defect at or before ``now_month``.
 
     A journal that cannot be read reports one ``UNREADABLE`` defect and breaks
     its chain in both directions, so the months around the gap are never
-    compared with each other across it.
+    compared with each other across it; any other exception from loading the
+    journal or reading its accounts reports the same defect with the
+    exception's text as the detail. Cancellation and an interruption end the
+    run instead of becoming a defect.
 
-    The returned defects are sorted by month, journal, kind, and detail, so the
-    report is stable regardless of the order the journals arrive in.
+    The defects are sorted by month, journal, kind, and detail, so the report
+    is stable regardless of the order the journals arrive in. The pending
+    months are the ones after both bounds and at or before ``now_month``,
+    grouped by family in filename order, with a family that has none left out:
+    the verifier expects no boundary in any of them, and they never count as
+    defects.
     """
     groups: dict[str, list[StdPath]] = defaultdict(list)
     for candidate in journals:
@@ -688,23 +781,58 @@ async def verify_family(
         groups[path.name].append(path)
 
     defects: list[Defect] = []
+    pending: list[PendingMonths] = []
     for name in sorted(groups):
-        previous: Journal | None = None
+        loaded: list[Journal | None] = []
         for path in sorted(groups[name], key=lambda journal: journal.parent.name):
             try:
-                journal = await load_journal(path)
-            except Unreadable as exc:
-                defects.append(_unreadable(path, exc.detail))
+                loaded.append(await load_journal(path))
+            # Cancellation ends the caller's scope, so it must never become a
+            # defect. Every other exception is reported like ``Unreadable``, so
+            # the blind catch is deliberate.
+            except get_cancelled_exc_class():
+                raise
+            except Exception as exc:  # noqa: BLE001
+                defects.append(_unreadable(path, str(exc)))
+                loaded.append(None)
+        opening_bound, closing_bound = _bounds(
+            [
+                (
+                    journal.month,
+                    journal.opening is not None,
+                    journal.closing is not None,
+                )
+                for journal in loaded
+                if journal is not None
+            ],
+            now_month,
+        )
+        pending_months: list[str] = []
+        previous: Journal | None = None
+        for journal in loaded:
+            if journal is None:
                 previous = None
                 continue
-            defects.extend(_presence_defects(journal, now_month))
+            path = journal.path
+            defects.extend(
+                _presence_defects(journal, opening_bound, closing_bound, now_month)
+            )
+            if journal.month <= now_month and _after_both_bounds(
+                journal.month, opening_bound, closing_bound
+            ):
+                pending_months.append(journal.month)
             defects.extend(_ordering_defects(journal))
             linked = True
             if journal.closing is not None:
                 try:
                     closed_accounts = await _closed_accounts(path)
-                except Unreadable as exc:
-                    defects.append(_unreadable(path, exc.detail))
+                # Cancellation ends the caller's scope, so it must never become
+                # a defect. Every other exception is reported like
+                # ``Unreadable``, so the blind catch is deliberate.
+                except get_cancelled_exc_class():
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    defects.append(_unreadable(path, str(exc)))
                     linked = False
                 else:
                     defects.extend(_assertion_defects(journal, journal.closing))
@@ -726,16 +854,21 @@ async def verify_family(
                     )
                 )
             previous = journal if linked else None
-    return tuple(
-        sorted(
-            defects,
-            key=lambda defect: (
-                defect.month,
-                defect.journal,
-                defect.kind,
-                defect.detail,
-            ),
-        )
+        if pending_months:
+            pending.append(PendingMonths(journal=name, months=tuple(pending_months)))
+    return VerifyReport(
+        defects=tuple(
+            sorted(
+                defects,
+                key=lambda defect: (
+                    defect.month,
+                    defect.journal,
+                    defect.kind,
+                    defect.detail,
+                ),
+            )
+        ),
+        pending=tuple(pending),
     )
 
 
@@ -761,17 +894,21 @@ async def _closed_accounts(path: StdPath) -> frozenset[str]:
     return frozenset(accounts)
 
 
-def _presence_defects(journal: Journal, now_month: str) -> Iterator[Defect]:
-    """Yield defects for boundaries the month's class requires or forbids."""
-    if journal.month < now_month:
-        if journal.opening is None:
-            yield _defect(journal, DefectKind.MISSING_OPENING, _MISSING_OPENING)
-        if journal.closing is None:
-            yield _defect(journal, DefectKind.MISSING_CLOSING, _MISSING_CLOSING)
-    elif journal.month == now_month:
-        if journal.opening is None:
-            yield _defect(journal, DefectKind.MISSING_OPENING, _MISSING_OPENING)
-    else:
+def _presence_defects(
+    journal: Journal,
+    opening_bound: str | None,
+    closing_bound: str | None,
+    now_month: str,
+) -> Iterator[Defect]:
+    """Yield defects for boundaries the month's place in its family requires.
+
+    A month after ``now_month`` must carry neither block. At or before it, a
+    month at or before the opening bound must open and one at or before the
+    closing bound must close; a month after both bounds expects neither. A
+    closing with no opening is a defect at or before ``now_month``, because the
+    tool writes the two blocks together.
+    """
+    if journal.month > now_month:
         if journal.opening is not None:
             yield _defect(
                 journal,
@@ -784,6 +921,15 @@ def _presence_defects(journal: Journal, now_month: str) -> Iterator[Defect]:
                 DefectKind.UNEXPECTED_BOUNDARY,
                 f"{CLOSING_DESCRIPTION} transaction in a month after {now_month}",
             )
+        return
+    must_open = journal.closing is not None or (
+        opening_bound is not None and journal.month <= opening_bound
+    )
+    if must_open and journal.opening is None:
+        yield _defect(journal, DefectKind.MISSING_OPENING, _MISSING_OPENING)
+    must_close = closing_bound is not None and journal.month <= closing_bound
+    if must_close and journal.closing is None:
+        yield _defect(journal, DefectKind.MISSING_CLOSING, _MISSING_CLOSING)
 
 
 def _ordering_defects(journal: Journal) -> Iterator[Defect]:
@@ -990,10 +1136,13 @@ def _unreadable(path: StdPath, detail: str) -> Defect:
 async def verify(args: Arguments) -> int:
     """Verify the selected journals and return ``1`` when any defect is reported.
 
-    The current month is resolved first, then every monthly journal is
-    discovered and narrowed by ``args.period`` and ``args.files``. Each defect
-    is printed as one ``journal:month: kind: detail`` line before the exit code
-    is decided, so a caller sees the whole report even when it fails.
+    The current month is resolved first, in a worker thread because deriving it
+    shells out to git and must not stall the event loop, then every monthly
+    journal is discovered and narrowed by ``args.period`` and ``args.files``.
+    Each defect is printed as one ``journal:month: kind: detail`` line, then the
+    months each family expects no boundary from are printed as one ``pending:``
+    line for each family that has pending months, and only the defects decide
+    the exit code, so a caller sees the whole report even when it fails.
 
     Raises:
         ValueError: When ``args.period`` is not a ``YYYY-MM`` month, or when a
@@ -1002,7 +1151,7 @@ async def verify(args: Arguments) -> int:
             chain, so both are rejected instead.
         RuntimeError: When the current month cannot be determined.
     """
-    now_month = resolve_now_month(args.now)
+    now_month = await to_thread.run_sync(resolve_now_month, args.now)
     period = resolve_period(args.period)
     journals = list(await find_monthly_journals(get_ledger_folder(), None))
     if period is not None:
@@ -1020,11 +1169,13 @@ async def verify(args: Arguments) -> int:
             )
     logger.info("journals:\n%s", format_journal_list(journals, max_items=8))
 
-    defects = await verify_family(journals, now_month)
-    for defect in defects:
+    report = await verify_family(journals, now_month)
+    for defect in report.defects:
         print(f"{defect.journal}:{defect.month}: {defect.kind}: {defect.detail}")
-    logger.info("%d boundary defect(s) for %s", len(defects), now_month)
-    return 1 if defects else 0
+    for pending in report.pending:
+        print(f"pending: {pending.journal}: {', '.join(pending.months)}")
+    logger.info("%d boundary defect(s) for %s", len(report.defects), now_month)
+    return 1 if report.defects else 0
 
 
 async def main(args: Arguments) -> int:
@@ -1116,8 +1267,8 @@ async def main0():
     """Parse the CLI arguments, run the subcommand, and exit with its code.
 
     An argument or environment error is printed as one ``error:`` line and exits
-    ``1``, the same code a defect report uses, so the exit code only ever says
-    whether the chain verified clean.
+    ``1``, the same code a defect report uses; a command line the parser rejects
+    exits ``2`` before any subcommand runs.
     """
     basicConfig(level=INFO)
     entry = parser().parse_args(sys.argv[1:])

@@ -23,7 +23,7 @@
 "すき家": ["Sukiya"]
 "スシロー": ["Sushiro"]
 "九巴 / 龍運": ["Kowloon Motor Bus/Long Win Bus"]
-"八達通專賬": ["self"]
+"八達通專賬": ["self"] # a printed variant of 八達通轉賬, kept so the row maps rather than stops
 "八達通轉賬": ["self"]
 "其他": ["Cafe 100%"]
 "城巴": ["Citybus/New World First Bus"]

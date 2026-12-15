@@ -1,21 +1,26 @@
 """Documentation-contract tests for this repository's agent customization tree.
 
-The restructure produced sixteen skills, nine instruction files, three agent
-definitions, one reference file, and two mirrored prompts. The properties that
+The restructure produced eighteen skills, eleven instruction files, three agent
+definitions, and two mirrored prompts. The properties that
 keep that tree coherent — every documented command exists, each skill stays
 inside its budget, every asset is routed from its ``SKILL.md``, the prompt
 mirror is the prompt directory itself — hold only because every author was
-careful. Each test below turns one property into a contract, reports every
-violation at once, and names the file and the rule that broke.
+careful. Each test below turns one property into a contract. Most report
+every violation at once and name the file and the rule that broke; the
+statement-window guard stops at its first failure instead.
 
-Every contract reads a structure and never searches prose. ``package.json``
-goes through `json`, frontmatter and the payee data files through
-`pydantic_yaml`, the budget table through the fenced block that carries it,
-headings and table rows through the lines that state them, prelude payees
-through the directive each line spells, and the assets a ``SKILL.md`` routes
-and the paths a document names through the link targets and inline-code spans
-it quotes. A formatting change moves none of those, so a green run states that
-the structure holds rather than that some phrase survived a search.
+Nearly every contract reads a structure and never searches prose. Four read
+prose instead, because a structure cannot show that a name is gone or that a
+passage still says what it no longer says: the retirement guard, the gate-name
+guard, the agent-layer inventory guard, and the statement-window guard.
+``package.json`` goes through `json`, frontmatter and the payee data files
+through `pydantic_yaml`, the budget table through the fenced block that
+carries it, headings and table rows through the lines that state them, prelude
+payees through the directive each line spells, and the assets a ``SKILL.md``
+routes and the paths a document names through the link targets and
+inline-code spans it quotes. A formatting change moves none of those, so a
+green run states that the structure holds rather than that some phrase
+survived a search.
 """
 
 import json
@@ -32,6 +37,7 @@ from pytest import MonkeyPatch
 from ruamel.yaml.error import YAMLError
 
 from scripts import clopen
+from scripts.format import _sort_props
 
 """Public symbols exported by this module (none)."""
 __all__ = ()
@@ -42,8 +48,14 @@ REPO_ROOT = Path(__file__).parents[2]
 """The agent-customization tree every contract below governs."""
 AGENTS_DIR = REPO_ROOT / ".agents"
 
+"""The gitignored private workspace, which no documentation contract reads."""
+WORKSPACE_DIR = AGENTS_DIR / "workspace"
+
 """The prompt sources, which the OpenCode command mirror must copy byte for byte."""
 PROMPTS_DIR = AGENTS_DIR / "prompts"
+
+"""The skill directories, each a folder carrying its own `SKILL.md`."""
+SKILLS_DIR = AGENTS_DIR / "skills"
 
 """The OpenCode command mirror, a tracked symlink to the prompt sources."""
 MIRROR_DIR = REPO_ROOT / ".opencode" / "commands"
@@ -65,6 +77,9 @@ RETIRED_COMMANDS = ("clopen", "verify:migration", "clopen_verify")
 
 """The retired names that would be a `package.json` script rather than a module."""
 RETIRED_SCRIPTS = ("clopen", "verify:migration")
+
+"""The gate spellings no document may keep; the closing section is `validation`."""
+_RETIRED_GATE = re.compile(r"verification\s+(?:pass|gate|and report)", re.IGNORECASE)
 
 """The frontmatter keys that make a file an agent definition."""
 _AGENT_KEYS = ("model", "tools")
@@ -102,14 +117,18 @@ _INGEST_TOKEN = re.compile(r"ingest-[a-z][a-z0-9-]*")
 """The punctuation a table cell wraps a command spelling in."""
 _CELL_PUNCTUATION = "`*_()[],.;:'\""
 
-"""The link prefixes exempt from path resolution."""
+"""The link prefixes exempt from path resolution.
+
+The runtime cache and the gitignored private workspace are absent from a fresh
+checkout by design, so a document may name them without resolving.
+"""
 _PATH_EXEMPT_PREFIXES = (
     "#",
     "http://",
     "https://",
     "mailto:",
     "scripts/utils/__pycache__/",
-    "sources/output/",
+    ".agents/workspace/",
 )
 
 """Characters that make an inline-code span a placeholder rather than a path."""
@@ -231,7 +250,7 @@ def _frontmatter(document: Path) -> dict[str, str]:
 
 def _skill_dirs() -> list[Path]:
     """Return every skill directory, sorted by name."""
-    skills = (AGENTS_DIR / "skills").iterdir()
+    skills = SKILLS_DIR.iterdir()
     return sorted(entry for entry in skills if entry.is_dir())
 
 
@@ -292,7 +311,11 @@ def _path_documents() -> list[Path]:
     return [
         REPO_ROOT / "AGENTS.md",
         REPO_ROOT / "README.md",
-        *sorted(AGENTS_DIR.rglob("*.md")),
+        *sorted(
+            document
+            for document in AGENTS_DIR.rglob("*.md")
+            if WORKSPACE_DIR not in document.parents
+        ),
     ]
 
 
@@ -301,37 +324,37 @@ def _span_names_a_path(span: str) -> bool:
 
     A span is a path when it carries two segments, no whitespace or placeholder
     character, and a leading segment spelled like a directory of this
-    repository. An account name, a commodity pair, a command, a bare directory
-    name, and a ``YYYY`` template each fail one of those, so they are read as
-    what they are rather than resolved as files.
+    repository, or a parent-directory segment. An account name, a commodity
+    pair, a command, a bare directory name, and a ``YYYY`` template each fail
+    one of those, so they are read as what they are rather than resolved as
+    files.
     """
     target = span.partition("::")[0]
     if "/" not in target.strip("/") or any(character.isspace() for character in target):
         return False
     if any(character in _PLACEHOLDER or character == ":" for character in target):
         return False
-    return bool(_REPO_SEGMENT.fullmatch(target.split("/", 1)[0]))
+    first = target.split("/", 1)[0]
+    if first in {"..", "."}:
+        return True
+    return bool(_REPO_SEGMENT.fullmatch(first))
 
 
 def _resolves(document: Path, token: str) -> bool:
     """Report whether ``token`` names a path that exists.
 
-    A relative target resolves against the document's own directory first and
-    against the repository root second, so a link written from a nested skill
-    and a path quoted the way a reader would type it both count. A target that
-    begins with parent-directory segments is also tried with those stripped,
-    because a document may quote a path the way a journal three levels down
-    would spell it.
+    A target that begins with ``../`` is resolved against the document's own
+    directory alone, so its depth is the document's to get right. Any other
+    target is resolved against that directory and against the repository
+    root, so a link written from a nested skill and a path quoted the way a
+    reader would type it both count.
     """
     target = token.partition("::")[0].partition("#")[0]
     if not target:
         return True
-    if (document.parent / target).exists() or (REPO_ROOT / target).exists():
-        return True
-    stripped = target
-    while stripped.startswith(("../", "./")):
-        stripped = stripped.partition("/")[2]
-    return (REPO_ROOT / stripped).exists()
+    if target.startswith("../"):
+        return (document.parent / target).exists()
+    return (document.parent / target).exists() or (REPO_ROOT / target).exists()
 
 
 def _path_violations(document: Path) -> list[str]:
@@ -567,8 +590,8 @@ def test_skill_frontmatter_and_budget() -> None:
 def test_aspect_skills_run_the_five_sections_in_order() -> None:
     """Assert each aspect and `add-payee` runs its sections as the skeleton rule states.
 
-    `skill-authoring` fixes the order for the twelve aspects and for `add-payee`,
-    which puts its questions before its example, so thirteen skills are asserted;
+    `skill-authoring` fixes the order for the fourteen aspects and for `add-payee`,
+    which puts its questions before its example, so fifteen skills are asserted;
     `ingest`, `fix-journals`, and `migrate` are task-shaped and take the sections
     their job needs, and a rule a test can assert must not live only in prose.
     """
@@ -671,7 +694,7 @@ def test_prompt_mirror_is_the_prompt_directory() -> None:
 
 
 def test_no_agent_frontmatter_in_skill_dirs() -> None:
-    """Assert no skill asset or reference file reads as an agent definition.
+    """Assert no skill asset reads as an agent definition.
 
     An agent definition lives in `.agents/agents/` alone, must state its `name`
     and `description`, and must take `model: inherit`: the project allows no other
@@ -683,7 +706,6 @@ def test_no_agent_frontmatter_in_skill_dirs() -> None:
         for path in sorted(skill.rglob("*"))
         if path.is_file() and path.name != "SKILL.md"
     ]
-    assets.extend(p for p in (AGENTS_DIR / "reference").rglob("*") if p.is_file())
     violations = [
         _report(document, f"carries `{key}`, so it reads as an agent definition")
         for document in assets
@@ -723,10 +745,12 @@ def _agent_violations(directory: Path) -> list[str]:
 def _instruction_violations(directory: Path) -> list[str]:
     """Return every instruction file that does not declare what and where it is.
 
-    A directory holding no instruction file is itself a violation, so deleting
-    the instruction tree cannot turn the contract green.
+    The walk is recursive, so an instruction file in a subdirectory is checked
+    the same way the budget contract measures it. A directory holding no
+    instruction file is itself a violation, so deleting the instruction tree
+    cannot turn the contract green.
     """
-    documents = sorted(directory.glob("*.md"))
+    documents = sorted(directory.rglob("*.md"))
     if not documents:
         return [f"{directory}: holds no instruction file"]
     return [
@@ -762,8 +786,9 @@ def test_emptied_document_trees_fail_their_contracts(
 def test_document_paths_resolve() -> None:
     """Assert every relative path an agent-facing document names can be opened.
 
-    The documents are `AGENTS.md`, `README.md`, and every markdown file under
-    `.agents/`. A path is a link target, or an inline-code span that reads as
+    The documents are the ones `_path_documents()` returns: `AGENTS.md`,
+    `README.md`, and every markdown file under `.agents/` outside the gitignored
+    workspace. A path is a link target, or an inline-code span that reads as
     one: a fragment, a URL, and a span carrying a placeholder (`<name>`, a
     `YYYY` template) name no file by construction and are exempt.
     """
@@ -779,21 +804,47 @@ def test_document_paths_resolve() -> None:
     )
 
 
-def test_runtime_path_exemptions_do_not_exempt_tracked_paths(
+def test_runtime_cache_exemption_does_not_exempt_tracked_paths(
     tmp_path: PathLike[str],
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """Let the two runtime paths pass while a missing tracked path still fails."""
+    """Let the runtime cache pass while a missing tracked path still fails."""
     monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", Path(tmp_path))
     document = Path(tmp_path) / "probe.md"
     document.write_text(
-        "`scripts/utils/__pycache__/cache.cache.json`\n"
-        "`sources/output/`\n"
-        "`definitely/missing/file.txt`\n"
+        "`scripts/utils/__pycache__/cache.cache.json`\n`definitely/missing/file.txt`\n"
     )
     violations = _path_violations(document)
     assert len(violations) == 1
     assert "definitely/missing/file.txt" in violations[0]
+
+
+def test_workspace_exemption_does_not_exempt_tracked_paths(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Let the gitignored workspace pass while a missing tracked path still fails."""
+    monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", Path(tmp_path))
+    document = Path(tmp_path) / "probe.md"
+    document.write_text("`.agents/workspace/probe.md`\n`definitely/missing/file.txt`\n")
+    violations = _path_violations(document)
+    assert len(violations) == 1
+    assert "definitely/missing/file.txt" in violations[0]
+
+
+def test_no_document_names_the_retired_sources_tree() -> None:
+    """Assert no agent-facing document names the `sources/` tree the owner folded away.
+
+    The originals now live inside the gitignored workspace, which no other
+    document may point into by name, so a document that still says `sources/`
+    sends a reader looking for a tree that is not there.
+    """
+    offenders = [
+        document.relative_to(REPO_ROOT).as_posix()
+        for document in _path_documents()
+        if re.search(r"(?<![\w.-])sources/", _read(document))
+    ]
+    assert not offenders, f"these documents name the retired sources tree: {offenders}"
 
 
 def test_ingest_tokens_name_skill_directories() -> None:
@@ -868,3 +919,211 @@ def test_secrets_symlinks_exist() -> None:
         elif Path(os.readlink(link)) != target:
             violations.append(_relative(link) + f": target is {os.readlink(link)}")
     _check("secrets command symlinks", violations)
+
+
+def test_statement_states_the_two_minute_window_and_no_silent_update() -> None:
+    """Assert the statement aspect's Rules section states the owner's window.
+
+    A clock difference of two minutes or less is written and reported, and a
+    larger one, a moved date, and a contradicted amount are confirmed first.
+    The Rules section must say so, must not claim a change the report omits,
+    and must not keep the field list that forbade the date and the amount it
+    now governs. The frontmatter is excluded, so the description cannot
+    satisfy the contract on the rules' behalf.
+    """
+    aspect = _read(SKILLS_DIR / "ingest-statement" / "SKILL.md")
+    rules = aspect.split("## Rules", 1)[1].split("## Procedure", 1)[0]
+    assert "of two minutes or less is written and reported" in rules
+    assert "moves the counterpart posting" in rules
+    assert "without appearing in the report" not in rules
+    assert "The only fields a match may change are" not in rules
+    assert "silently" not in rules
+
+
+def test_examples_bank_headers_keep_the_formatter_order() -> None:
+    """Assert every `;`-commented transaction header in the bank survives formatting.
+
+    Examples are never run through the journal formatter, so nothing else
+    catches a header the formatter would rewrite. Each header is compared with
+    `scripts/format.py`'s own ordering, so a header this test accepts is one the
+    formatter emits unchanged.
+    """
+    bank = (SKILLS_DIR / "ingest" / "examples.md").read_text(encoding="UTF-8")
+    headers = [
+        line for line in bank.splitlines() if re.match(r"^\d{4}-\d{2}-\d{2} .*;", line)
+    ]
+    assert headers
+    offenders: list[str] = []
+    for line in headers:
+        formatted = _sort_props(line)
+        if formatted != line:
+            offenders.append(f"{line!r} would be formatted as {formatted!r}")
+    assert not offenders, f"these headers are not formatter-stable: {offenders}"
+
+
+def test_the_agent_layer_names_every_directory_it_counts() -> None:
+    """Assert the inventory names every directory under `.agents/`.
+
+    The count and the backticked members must agree with the tree, so a sixth
+    directory or a swapped member fails. The gitignored `workspace/` is absent
+    from a fresh checkout, so it may be named without being on disk.
+    """
+    architecture = _read(AGENTS_DIR / "instructions" / "architecture.instructions.md")
+    paragraph = next(
+        block
+        for block in architecture.split("\n\n")
+        if "directories under `.agents/`" in block
+    )
+    named = {
+        span[:-1]
+        for span in _CODE_SPAN.findall(paragraph)
+        if re.fullmatch(r"[a-z][a-z0-9-]*/", span)
+    }
+    present = {entry.name for entry in AGENTS_DIR.iterdir() if entry.is_dir()}
+    assert "Five directories under `.agents/`" in architecture
+    assert "Four directories under `.agents/`" not in architecture
+    assert len(named) == 5, f"the inventory names {len(named)} directories"
+    assert present <= named, f"the inventory omits {sorted(present - named)}"
+    assert named - present <= {"workspace"}, (
+        f"the inventory names absent directories: {sorted(named - present)}"
+    )
+
+
+def test_no_document_calls_the_gate_a_verification_pass() -> None:
+    """Assert the gate keeps one name across the agent layer.
+
+    The `ingest` skill calls its closing section `## Validation gate`, and every
+    aspect defers to that name; a heading or a rule that calls it a verification
+    pass, gate, or report sends a reader to a section that is not there.
+    """
+    offenders = [
+        _relative(document)
+        for document in _path_documents()
+        if _RETIRED_GATE.search(_read(document))
+    ]
+    assert not offenders, f"these documents keep the old gate name: {offenders}"
+
+
+def test_a_parent_segment_names_a_path() -> None:
+    """A pointer written from a nested skill is a path like any other."""
+    assert _span_names_a_path("../ingest/examples.md")
+    assert _span_names_a_path("./examples.md")
+    assert not _span_names_a_path("..")
+    assert not _span_names_a_path("../")
+
+
+def test_a_missing_parent_pointer_is_reported(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """An admitted `../` span is resolved, so one naming nothing is reported.
+
+    The classifier test pins only that a parent segment is admitted. This pins
+    the half after it: the probe document sits one level below the patched
+    repository root and names a tree that holds no `nowhere/`, so the span can
+    only pass if the guard resolves it, and the guard has to report the file
+    and the span it names.
+    """
+    root = Path(tmp_path)
+    monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", root)
+    document = root / "skill" / "probe.md"
+    document.parent.mkdir()
+    document.write_text("`../nowhere/missing.md`\n", encoding="UTF-8")
+    assert _path_violations(document) == [
+        "skill/probe.md: `../nowhere/missing.md` names no path"
+    ]
+
+
+def test_a_parent_pointer_with_the_wrong_depth_is_reported(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """A `../` span resolves against the document's own directory, depth included.
+
+    The probe document sits two levels below the patched repository root and
+    names a file that is two levels up, so the pointer is the one a reader at
+    that depth would type. The same name one level too high names the root's
+    own parent, which holds no such file, and the guard has to report it rather
+    than find the tail at the root; a `./` span stays the local path it is.
+    """
+    root = Path(tmp_path)
+    monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", root)
+    journal = root / "ledger" / "self.journal"
+    journal.parent.mkdir()
+    journal.write_text("", encoding="UTF-8")
+    document = root / "one" / "two" / "probe.md"
+    document.parent.mkdir(parents=True)
+
+    document.write_text("`../../ledger/self.journal`\n`./probe.md`\n", encoding="UTF-8")
+    assert _path_violations(document) == []
+
+    document.write_text("`../../../ledger/self.journal`\n", encoding="UTF-8")
+    assert _path_violations(document) == [
+        "one/two/probe.md: `../../../ledger/self.journal` names no path"
+    ]
+
+
+"""The fence that opens a worked block in the transaction-format canon."""
+_HLEDGER_BLOCK = re.compile(r"```hledger\n(?P<body>.*?)```", re.DOTALL)
+
+"""The gap between a posting's account and its amount: two spaces or more.
+
+The canon mandates the gap and lets an account hold a single space, as
+`assets:banks:<bank-uuid>:HKD savings` does, so the gap separates the fields
+and the spaces inside an account do not.
+"""
+_POSTING_GAP = re.compile(r"\s{2,}")
+
+"""What an amount begins with: a sign or a digit."""
+_AMOUNT_START = re.compile(r"[-+]?\d")
+
+
+def _posting_amount(line: str) -> str | None:
+    """Return one posting's amount, or ``None`` when the line states none.
+
+    A posting is a four-space-indented line whose account and amount sit across
+    the two-space gap the canon mandates, and a second field that begins with
+    neither a sign nor a digit states no amount this guard can read: a
+    parenthesized negative and a sign set off by a space are both read that way.
+    A posting that states no amount is left out because hledger infers the
+    balancing one, so its sign is inferred with it and the block's other
+    postings still decide the order; a block of amountless postings alone is
+    skipped as one sign only, the rule that skips any block showing one sign.
+    """
+    if not line.startswith("    "):
+        return None
+    fields = _POSTING_GAP.split(line.strip(), maxsplit=1)
+    if len(fields) < 2:
+        return None
+    amount = fields[1].split()[0]
+    return amount if _AMOUNT_START.match(amount) else None
+
+
+def test_transaction_format_posts_every_debit_before_every_credit() -> None:
+    """Assert each worked block in the posting-order section runs debits first.
+
+    The rule is prose, and prose drifts: this reads the blocks that illustrate
+    it, so a block rewritten in the other order fails rather than teaches it. A
+    debit is the positive amount and a credit the negative one throughout the
+    section's blocks, and a block with one sign only is skipped because it
+    cannot show the order. A run that skipped every block fails rather than
+    passing with nothing read.
+    """
+    canon = AGENTS_DIR / "instructions" / "transaction-format.instructions.md"
+    section = _read(canon).split("## Posting order", 1)[1]
+    offenders: list[str] = []
+    checked = 0
+    for block in _HLEDGER_BLOCK.finditer(section):
+        amounts = [
+            amount
+            for line in block.group("body").splitlines()
+            if (amount := _posting_amount(line)) is not None
+        ]
+        signs = [amount.startswith("-") for amount in amounts]
+        if len(set(signs)) < 2:
+            continue
+        checked += 1
+        if signs != sorted(signs):
+            offenders.append(block.group("body"))
+    assert checked, f"{_relative(canon)}: no worked block shows the posting order"
+    assert not offenders, f"these blocks post a credit before a debit: {offenders}"

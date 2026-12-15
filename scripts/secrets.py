@@ -5,8 +5,11 @@ Keys are readable without any identity because SOPS leaves YAML keys in
 plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
 call ``sops``. Value-dependent commands speak one JSON line at a time to the
 owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
-identity themselves. A missing socket exits 3 and a locked daemon exits 4.
-Both print the same pause line, which tells the agent to wait for the owner.
+identity themselves. A missing socket exits 3, and so does a mapping that cannot
+be read or parsed; a locked daemon exits 4. A missing socket, a locked daemon,
+and a mapping that keeps the daemon from starting all print the same pause line,
+which tells the agent to wait for the owner; a missing socket follows it with the
+path it tried and the OS error.
 """
 
 import re
@@ -17,7 +20,7 @@ from collections.abc import Callable, Sequence
 from os import PathLike, fspath
 from pathlib import Path
 from socket import SOCK_STREAM, socket
-from subprocess import run
+from subprocess import CalledProcessError, run
 from time import monotonic
 from typing import TextIO, cast
 
@@ -66,7 +69,7 @@ def _run_sops(args: list[str], input: str | None = None) -> str:
 
 
 def _print_error(message: str) -> None:
-    """Write one error line to stderr."""
+    """Write an `error:` line to stderr, whether the message is one line or several."""
     print(f"error: {message}", file=sys.stderr)
 
 
@@ -76,10 +79,13 @@ def list_main(file: PathLike[str] | None = None, *, out: TextIO | None = None) -
     source = MAPPING_FILE if file is None else file
     try:
         text = Path(source).read_text(encoding="utf-8")
-    except OSError as exc:
+        keys = read_keys(text)
+    # ValueError covers undecodable bytes, unparsed YAML, and a document of the
+    # wrong shape, so one handler reports every unreadable mapping.
+    except (OSError, ValueError) as exc:
         _print_error(str(exc))
         return 3
-    for key in read_keys(text):
+    for key in keys:
         print(key, file=stream)
     return 0
 
@@ -100,10 +106,13 @@ def grep_main(
     source = MAPPING_FILE if file is None else file
     try:
         text = Path(source).read_text(encoding="utf-8")
-    except OSError as exc:
+        keys = read_keys(text)
+    # ValueError covers undecodable bytes, unparsed YAML, and a document of the
+    # wrong shape, so one handler reports every unreadable mapping.
+    except (OSError, ValueError) as exc:
         _print_error(str(exc))
         return 3
-    for key in read_keys(text):
+    for key in keys:
         if expression.search(key):
             print(key, file=stream)
     return 0
@@ -124,7 +133,12 @@ def _send(
     path: PathLike[str] | None = None,
     out: TextIO | None = None,
 ) -> int:
-    """Send one newline-terminated request and print the daemon's answer."""
+    """Send one newline-terminated request and print the daemon's answer.
+
+    A failed connection prints the pause line and, below it, the socket path the
+    client tried together with the OS error, so a client and a daemon that
+    disagree about the path are visible instead of guessed at.
+    """
     stream = sys.stdout if out is None else out
     address = secretsd.socket_path() if path is None else path
     try:
@@ -135,10 +149,13 @@ def _send(
             while not raw.endswith(b"\n"):
                 chunk = client.recv(4096)
                 if not chunk:
-                    raise ConnectionError("daemon closed the connection")
+                    raise ConnectionError(
+                        "daemon closed the connection before answering"
+                    )
                 raw += chunk
-    except OSError:
+    except OSError as exc:
         print(PAUSE_LINE, file=stream)
+        print(f"daemon at {fspath(address)} failed: {exc}", file=stream)
         return 3
     response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
     if response.error == "locked":
@@ -158,6 +175,7 @@ def get_main(
     out: TextIO | None = None,
 ) -> int:
     """Print the one value the daemon holds for an exact key."""
+    key = secretsd.require_key(key)
     return _send(secretsd.Request(op="get", key=key), path=path, out=out)
 
 
@@ -181,6 +199,7 @@ def set_main(
     out: TextIO | None = None,
 ) -> int:
     """Set one value, read from stdin rather than from argv."""
+    key = secretsd.require_key(key)
     source = sys.stdin if stdin is None else stdin
     value = source.readline().rstrip("\n")
     return _send(secretsd.Request(op="set", key=key, value=value), path=path, out=out)
@@ -193,24 +212,36 @@ def unset_main(
     out: TextIO | None = None,
 ) -> int:
     """Remove one key through the daemon."""
+    key = secretsd.require_key(key)
     return _send(secretsd.Request(op="unset", key=key), path=path, out=out)
 
 
 def status_main(*, path: PathLike[str] | None = None, out: TextIO | None = None) -> int:
-    """Print the daemon's own unlock status."""
+    """Print the daemon's own unlock status.
+
+    An unreachable daemon exits 3 through :func:`_send`, which names the socket
+    path it tried and the OS error beside the pause line.
+    """
     return _send(secretsd.Request(op="status"), path=path, out=out)
 
 
 def daemon_main(
     *,
     path: PathLike[str] | None = None,
-    file: PathLike[str] = MAPPING_FILE,
-    runner: Callable[..., str] = _run_sops,
+    file: PathLike[str] | None = None,
+    runner: Callable[..., str] | None = None,
     clock: Callable[[], float] = monotonic,
 ) -> int:
     """Serve the owner-started daemon until it is stopped."""
     address = secretsd.socket_path() if path is None else path
-    secretsd.serve(path=address, file=file, runner=runner, clock=clock)
+    source = MAPPING_FILE if file is None else file
+    sops_runner = _run_sops if runner is None else runner
+    try:
+        secretsd.serve(path=address, file=source, runner=sops_runner, clock=clock)
+    except (OSError, ValueError, CalledProcessError) as exc:
+        print(PAUSE_LINE)
+        _print_error(str(exc))
+        return 3
     return 0
 
 
@@ -243,6 +274,15 @@ def main(argv: Sequence[str]) -> int:
         args: Namespace = parser().parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
+    try:
+        return _dispatch(args)
+    except secretsd.InvalidKey as exc:
+        _print_error(str(exc))
+        return 1
+
+
+def _dispatch(args: Namespace) -> int:
+    """Run the subcommand named by ``args`` and return its exit code."""
     command = args.command
     if command == "list":
         return list_main()

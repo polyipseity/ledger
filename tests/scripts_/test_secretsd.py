@@ -5,6 +5,7 @@ value; responses are checked through the daemon's JSON line protocol.
 """
 
 import socket as socket_module
+import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from json import dumps
@@ -13,6 +14,7 @@ from pathlib import Path
 from socket import SOCK_STREAM, socket
 from socketserver import BaseRequestHandler
 from stat import S_IMODE
+from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory, gettempdir
 from threading import Thread
 from time import monotonic, sleep
@@ -20,6 +22,7 @@ from types import TracebackType
 from typing import Self, cast
 
 import pytest
+from pydantic import ValidationError
 
 from scripts import secretsd
 
@@ -81,6 +84,31 @@ class RecordingRunner:
         elif args[1] == "unset":
             del self.document[args[3][2:-2]]
         return dumps(self.document, sort_keys=True)
+
+
+class FailingRunner:
+    """Wrap a runner and refuse one named sops call the way sops does."""
+
+    inner: Callable[..., str]
+    failing: str | None
+    missing: bool
+
+    def __init__(self, inner: Callable[..., str]) -> None:
+        """Start passing every call through to ``inner``."""
+        self.inner = inner
+        self.failing = None
+        self.missing = False
+
+    def __call__(self, args: list[str], input: str | None = None) -> str:
+        """Refuse the subcommand named by ``failing``, as a crashed binary when missing.
+
+        ``missing`` raises ``FileNotFoundError``, which is what an absent sops does.
+        """
+        if self.failing == args[1]:
+            if self.missing:
+                raise FileNotFoundError("sops")
+            raise CalledProcessError(1, args, stderr="boom")
+        return self.inner(args, input)
 
 
 class DaemonHarness:
@@ -268,6 +296,7 @@ def test_get_succeeds_until_idle_boundary_then_all_ops_are_locked(
             assert response.ok is False, "expired operation must not succeed"
             assert response.error == "locked", "expired operation must report locked"
             assert response.data is None, "expired operation must return no data"
+        assert daemon.path.is_socket(), "expiry must not remove the socket file"
 
 
 def test_hard_cap_locks_recent_activity(
@@ -319,6 +348,152 @@ def test_changed_mtime_refreshes_once_before_next_read(
             "json",
             fspath(file),
         ], "refresh should use the same decrypt invocation"
+
+
+def test_a_failed_refresh_answers_once_and_keeps_the_cached_values(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A sops refusal during refresh is one error response, not a dead daemon."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    inner = RecordingRunner({FIRST_KEY: FIRST_VALUE})
+    runner = FailingRunner(inner)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        first = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert first.data == FIRST_VALUE, "the first read should be served"
+        assert len(inner.calls) == 1, "startup should decrypt exactly once"
+
+        runner.failing = "--decrypt"
+        utime(file, ns=(BASE_MTIME + 1, BASE_MTIME + 1))
+        refusal = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert refusal.ok is False, "a failed refresh must not report success"
+        assert refusal.error == "refresh failed", "a failed refresh must name itself"
+        assert refusal.data is None, "a failed refresh must return no value"
+        assert capsys.readouterr().err == "", (
+            "a failed refresh must not print a traceback"
+        )
+
+        utime(file, ns=(BASE_MTIME, BASE_MTIME))
+        cached = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert cached.ok is True, "the cached values must survive the failure"
+        assert cached.data == FIRST_VALUE, "the failed refresh must not clear them"
+
+        runner.failing = None
+        inner.document[FIRST_KEY] = NEW_VALUE
+        utime(file, ns=(BASE_MTIME + 2, BASE_MTIME + 2))
+        recovered = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert recovered.ok is True, "the daemon must still answer after a failure"
+        assert recovered.data == NEW_VALUE, "the retry must decrypt the changed file"
+
+
+def test_a_write_that_lands_then_fails_to_refresh_names_both_halves(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write whose cache reload failed says the value landed before naming the failure."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    inner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    runner = FailingRunner(inner)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        runner.failing = "--decrypt"
+        writes = (
+            secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE),
+            secretsd.Request(op="unset", key=SECOND_KEY),
+        )
+        for write in writes:
+            refusal = daemon.request(write)
+            assert refusal.ok is False, "a failed reload must not report success"
+            assert refusal.error == "write applied, refresh failed", (
+                "the refusal must say the value landed before the cache failed"
+            )
+        assert inner.document == {FIRST_KEY: NEW_VALUE}, "both writes must have landed"
+
+
+def test_a_write_that_does_not_land_reports_it_without_a_traceback(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A refused sops write answers one error response and changes nothing."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    inner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    runner = FailingRunner(inner)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        writes = (
+            ("set", secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE), False),
+            ("unset", secretsd.Request(op="unset", key=SECOND_KEY), False),
+            (
+                "set",
+                secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE),
+                True,
+            ),
+        )
+        for subcommand, write, missing in writes:
+            runner.failing = subcommand
+            runner.missing = missing
+            refusal = daemon.request(write)
+            assert refusal.ok is False, "a failed write must not report success"
+            assert refusal.error == "write failed", "a failed write must name itself"
+        assert inner.document == {FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE}, (
+            "a failed write must leave the mapping as it was"
+        )
+        cached = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert cached.data == FIRST_VALUE, "a failed write must leave the cache alone"
+        assert capsys.readouterr().err == "", (
+            "a failed write must not print a traceback"
+        )
+
+
+def test_a_mapping_that_vanishes_is_one_refusal(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A mapping deleted mid-run refuses the request instead of killing the handler."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    inner = RecordingRunner({FIRST_KEY: FIRST_VALUE})
+    armed = False
+
+    def vanishing(args: list[str], input: str | None = None) -> str:
+        """Serve the document, and remove the mapping once the test arms it."""
+        answer = inner(args, input)
+        if armed:
+            file.unlink()
+        return answer
+
+    with running_daemon(monkeypatch, file, vanishing, clock) as daemon:
+        first = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert first.data == FIRST_VALUE, "the first read should be served"
+
+        armed = True
+        utime(file, ns=(BASE_MTIME + 1, BASE_MTIME + 1))
+        vanished = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert vanished.ok is False, "a vanished mapping must not report success"
+        assert vanished.error == "refresh failed", (
+            "a vanished mapping is a reload failure"
+        )
+
+        gone = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert gone.ok is False, "a missing mapping must not report success"
+        assert gone.error == "refresh failed", "the daemon must still answer"
+        assert capsys.readouterr().err == "", (
+            "a vanished mapping must not print a traceback"
+        )
 
 
 def test_set_writes_with_stdin_then_refreshes(
@@ -449,12 +624,54 @@ def test_socket_path_uses_runtime_directory_when_set(
 
 
 def test_socket_path_falls_back_to_the_cache_directory(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without XDG_RUNTIME_DIR the socket sits beside the cache files."""
+    """Without XDG_RUNTIME_DIR the socket sits under the cache directory."""
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    expected = Path(secretsd.__file__).parent / "utils" / "__pycache__" / "secrets.sock"
-    assert secretsd.socket_path() == expected
+    cache = Path(tmp_path) / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
+    path = secretsd.socket_path()
+    assert path == cache / "ledger" / "secrets.sock", (
+        "the fallback must live in the cache directory"
+    )
+    assert "__pycache__" not in path.parts, (
+        "a directory tooling empties must not hold the socket"
+    )
+
+
+def test_socket_path_falls_back_to_the_home_cache(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unset XDG_CACHE_HOME falls back to ~/.cache, so the path stays per-user."""
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    home = Path(tmp_path) / "home"
+    monkeypatch.setenv("HOME", fspath(home))
+    assert secretsd.socket_path() == home / ".cache" / "ledger" / "secrets.sock"
+
+
+def test_a_changed_tmpdir_does_not_move_the_socket(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TMPDIR must not move the fallback, so a sandboxed client agrees with the owner."""
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    cache = Path(tmp_path) / "cache"
+    monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
+    # A fresh process starts with no cached temp directory, so clear it each time.
+    sandbox_tmp = Path(tmp_path) / "sandbox-tmp"
+    owner_tmp = Path(tmp_path) / "owner-tmp"
+    sandbox_tmp.mkdir()
+    owner_tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    monkeypatch.setenv("TMPDIR", fspath(sandbox_tmp))
+    sandboxed = secretsd.socket_path()
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    monkeypatch.setenv("TMPDIR", fspath(owner_tmp))
+    owner = secretsd.socket_path()
+    assert owner == sandboxed, "a changed TMPDIR must not move the socket"
+    assert owner == cache / "ledger" / "secrets.sock", (
+        "the socket must sit in the cache directory, not a temp directory"
+    )
 
 
 def test_fresh_socket_is_created_private(
@@ -473,3 +690,229 @@ def test_fresh_socket_is_created_private(
         assert daemon.path.is_socket(), "daemon should create a unix socket file"
         socket_mode = S_IMODE(daemon.path.stat().st_mode)
         assert socket_mode == 0o600, "socket mode should be 0600"
+
+
+def test_serve_creates_the_missing_fallback_directory(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fallback socket whose cache directory is absent still serves."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+        monkeypatch.setenv("XDG_CACHE_HOME", fspath(Path(socket_dir) / "cache"))
+        path = secretsd.socket_path()
+        assert not path.parent.exists(), "the fixture must start without the directory"
+        daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+        try:
+            status = daemon.request(secretsd.Request(op="status"))
+            assert status.ok is True, (
+                "a missing cache directory must not stop the daemon"
+            )
+            assert path.is_socket(), "the daemon must bind inside the created directory"
+        finally:
+            daemon.close()
+
+
+def test_serve_leaves_a_runtime_directory_path_to_fail_at_bind(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A path outside the fallback is never created, so a broken runtime path is loud."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+        monkeypatch.setenv("XDG_CACHE_HOME", fspath(Path(socket_dir) / "cache"))
+        absent = Path(socket_dir) / "absent"
+        with pytest.raises(OSError, match="No such file or directory"):
+            secretsd.serve(
+                path=absent / "s.sock", file=file, runner=runner, clock=clock
+            )
+        assert not absent.exists(), "a refused start must leave no directory behind"
+
+
+def test_a_refused_start_creates_no_fallback_directory(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A decrypt that fails does so before the fallback directory is made."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+
+    def failing(args: list[str], input: str | None = None) -> str:
+        """Raise what sops reports when it cannot decrypt the mapping."""
+        raise CalledProcessError(1, ["injected-marker"])
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+        cache = Path(socket_dir) / "cache"
+        monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
+        with pytest.raises(CalledProcessError):
+            secretsd.serve(
+                path=secretsd.socket_path(), file=file, runner=failing, clock=clock
+            )
+        assert not cache.exists(), "a failed decrypt must leave no directory behind"
+
+
+def test_a_request_key_must_be_a_uuid() -> None:
+    """A key that could reshape the sops path is rejected before it is used."""
+
+    with pytest.raises(ValidationError):
+        secretsd.Request(op="set", key='x"] ')
+
+
+def test_a_stale_socket_does_not_block_the_next_start(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A socket left by a killed daemon is replaced, not fatal."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        path = Path(socket_dir) / "s.sock"
+        stale = socket(AF_UNIX, SOCK_STREAM)
+        stale.bind(fspath(path))
+        stale.close()
+        assert path.is_socket(), "the fixture must leave a socket behind"
+        daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+        try:
+            status = daemon.request(secretsd.Request(op="status"))
+            assert status.ok is True, "a stale socket must not block the daemon"
+            assert daemon.path.is_socket(), "the stale socket must be replaced"
+        finally:
+            daemon.close()
+
+
+def test_a_file_at_the_socket_path_is_refused() -> None:
+    """A file parked at the socket path is reported, never destroyed."""
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        path = Path(socket_dir) / "s.sock"
+        path.write_text("parked")
+        with pytest.raises(OSError, match="is not a socket"):
+            secretsd._remove_stale_socket(path)
+        assert path.read_text() == "parked", "the parked file must survive"
+
+
+def test_a_second_daemon_refuses_a_running_socket(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start on a live socket is refused instead of stealing it."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    refusals: list[OSError] = []
+
+    def start_again(path: Path) -> None:
+        """Run a second daemon on ``path`` and keep the refusal it raises."""
+        try:
+            secretsd.serve(path=path, file=file, runner=runner, clock=clock)
+        except OSError as exc:
+            refusals.append(exc)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        second = Thread(target=start_again, args=(daemon.path,), daemon=True)
+        second.start()
+        second.join(timeout=5)
+        assert not second.is_alive(), "the second daemon must stop instead of serving"
+        assert len(refusals) == 1, "the second daemon must raise exactly once"
+        assert "in use by a running daemon" in str(refusals[0])
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the running daemon must keep serving"
+
+
+def test_a_connect_and_close_leaves_no_traceback(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A probe that connects and closes is not an error, so the daemon stays quiet."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        with socket(AF_UNIX, SOCK_STREAM) as probe:
+            probe.connect(fspath(daemon.path))
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must keep serving after a probe"
+    captured = capsys.readouterr()
+    assert captured.err == "", "a connect-and-close probe must not print a traceback"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"not json\n", b"\xff\xfe\n"],
+    ids=["malformed-json", "invalid-utf8"],
+)
+def test_a_malformed_request_line_gets_an_error_response(
+    payload: bytes,
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Garbage is answered with one error line, not a traceback."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        with socket(AF_UNIX, SOCK_STREAM) as junk:
+            junk.connect(fspath(daemon.path))
+            junk.settimeout(5.0)
+            junk.sendall(payload)
+            raw = b""
+            while not raw.endswith(b"\n"):
+                chunk = junk.recv(4096)
+                assert chunk, "a bad request must still get one line back"
+                raw += chunk
+        response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
+        assert response.ok is False, "a bad request must not succeed"
+        assert response.error == "bad request", "a bad request must say bad request"
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must keep serving after a bad request"
+    captured = capsys.readouterr()
+    assert captured.err == "", "a bad request must not print a traceback"
+
+
+def test_a_silent_client_cannot_stall_the_daemon(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A connection that sends no request line is closed on its deadline."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    monkeypatch.setattr(secretsd, "_READ_TIMEOUT", 0.2)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        with socket(AF_UNIX, SOCK_STREAM) as silent:
+            silent.connect(fspath(daemon.path))
+            silent.settimeout(2.0)
+            assert silent.recv(1) == b"", (
+                "a silent client must be closed on its deadline"
+            )
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must serve once the silent client is gone"
+    captured = capsys.readouterr()
+    assert captured.err == "", "a silent client must not print a traceback"
