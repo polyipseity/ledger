@@ -183,15 +183,25 @@ def test_resolve_now_month_rejects_non_month() -> None:
             journals.resolve_now_month(value)
 
 
-def test_resolve_now_month_requires_git(
-    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_resolve_now_month_requires_git(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without a git history there is no month to classify against."""
 
-    folder = Path(tmp_path)
-    monkeypatch.setattr(journals, "get_script_folder", lambda depth=0: folder)
+    def fake_run(*args: object, **kwargs: object) -> CompletedProcess[str]:
+        """Fail the way git does outside a repository."""
+        return CompletedProcess(
+            args=["git"],
+            returncode=128,
+            stdout="",
+            stderr="fatal: not a git repository\n",
+        )
 
-    with pytest.raises(RuntimeError, match="cannot determine the current month"):
+    monkeypatch.setattr(journals, "run", fake_run)
+
+    with pytest.raises(
+        RuntimeError,
+        match="cannot determine the current month: git log exited 128: "
+        "fatal: not a git repository",
+    ):
         journals.resolve_now_month(None)
 
 
