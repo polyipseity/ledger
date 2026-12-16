@@ -4,22 +4,20 @@ The fixtures use UUID-shaped keys and synthetic values. No test prints a
 value; responses are checked through the daemon's JSON line protocol.
 """
 
-import socket as socket_module
-import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from json import dumps
 from os import PathLike, fspath, utime
 from pathlib import Path
-from socket import SOCK_STREAM, socket
+from socket import AF_INET, SOCK_STREAM, socket
 from socketserver import BaseRequestHandler
 from stat import S_IMODE
 from subprocess import CalledProcessError
-from tempfile import TemporaryDirectory, gettempdir
+from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import monotonic, sleep
 from types import TracebackType
-from typing import Self, cast
+from typing import Self
 
 import pytest
 from pydantic import ValidationError
@@ -47,8 +45,14 @@ NEW_VALUE = "charlie-value-0003"
 """Fixed mtime used to make refresh detection deterministic."""
 BASE_MTIME = 1_000_000_000
 
-"""Typeshed omits the POSIX-only constant on Windows; these tests run on POSIX."""
-AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
+
+def _envelope(token: str, request: secretsd.Request) -> bytes:
+    """Build one newline-terminated wire envelope for ``request``."""
+    frame = dumps(
+        {"token": token, "request": request.model_dump(mode="json")},
+        separators=(",", ":"),
+    )
+    return (frame + "\n").encode("utf-8")
 
 
 class Clock:
@@ -115,8 +119,9 @@ class DaemonHarness:
     """Run the real daemon in a thread and speak its newline protocol."""
 
     path: Path
+    endpoint: secretsd.Endpoint
     thread: Thread
-    server: secretsd._UnixServer
+    server: secretsd._TcpServer
 
     def __init__(
         self,
@@ -129,23 +134,28 @@ class DaemonHarness:
         idle: float = 600,
         hard: float = 7200,
     ) -> None:
-        """Start ``secretsd.serve`` against a fresh unix socket."""
-        servers: list[secretsd._UnixServer] = []
-        real_server = secretsd._UnixStreamServer
+        """Start ``secretsd.serve`` against a fresh loopback endpoint file."""
+        servers: list[secretsd._TcpServer] = []
+        real_server = secretsd._TCPServer
 
         class RecordingServer:
-            """Wrap a real unix server so the harness can stop it later."""
+            """Wrap a real TCP server so the harness can stop it later."""
 
-            inner: secretsd._UnixServer
+            inner: secretsd._TcpServer
 
             def __init__(
                 self,
-                server_address: str,
+                server_address: tuple[str, int],
                 RequestHandlerClass: type[BaseRequestHandler],
             ) -> None:
                 """Bind a real server and register the wrapper."""
                 self.inner = real_server(server_address, RequestHandlerClass)
                 servers.append(self)
+
+            @property
+            def server_address(self) -> tuple[str, int]:
+                """Return the address the wrapped server bound."""
+                return self.inner.server_address
 
             def __enter__(self) -> Self:
                 """Enter the wrapped server's cleanup scope."""
@@ -169,13 +179,17 @@ class DaemonHarness:
                 """Stop the wrapped server from another thread."""
                 self.inner.shutdown()
 
+            def server_close(self) -> None:
+                """Close the wrapped listener."""
+                self.inner.server_close()
+
         def factory(
-            server_address: str, handler: type[BaseRequestHandler]
-        ) -> secretsd._UnixServer:
+            server_address: tuple[str, int], handler: type[BaseRequestHandler]
+        ) -> secretsd._TcpServer:
             """Build a recording server in place of the real one."""
             return RecordingServer(server_address, handler)
 
-        monkeypatch.setattr(secretsd, "_UnixStreamServer", factory)
+        monkeypatch.setattr(secretsd, "_TCPServer", factory)
         self.path = Path(path)
         self.thread = Thread(
             target=secretsd.serve,
@@ -191,28 +205,40 @@ class DaemonHarness:
         )
         self.thread.start()
         deadline = monotonic() + 5
-        while not servers and monotonic() < deadline and self.thread.is_alive():
+        endpoint: secretsd.Endpoint | None = None
+        while monotonic() < deadline:
+            if servers and self.path.is_file():
+                try:
+                    endpoint = secretsd.Endpoint.model_validate_json(
+                        self.path.read_text(encoding="utf-8")
+                    )
+                except (OSError, ValueError):
+                    endpoint = None
+                if endpoint is not None:
+                    break
+            if not self.thread.is_alive() and not servers:
+                break
             sleep(0.005)
-        if not servers:
-            raise AssertionError("daemon did not bind its socket")
+        if not servers or endpoint is None:
+            raise AssertionError("daemon did not publish its loopback endpoint")
         self.server = servers[0]
+        self.endpoint = endpoint
 
     def _connect(self) -> socket:
         """Open a fresh connection and retry while the server starts."""
-        client = socket(AF_UNIX, SOCK_STREAM)
-        client.settimeout(5)
         for _ in range(200):
+            client = socket(AF_INET, SOCK_STREAM)
+            client.settimeout(5)
             try:
-                client.connect(fspath(self.path))
+                client.connect(("127.0.0.1", self.endpoint.port))
                 return client
             except ConnectionRefusedError:
+                client.close()
                 sleep(0.005)
-        client.close()
         raise AssertionError("daemon did not accept a connection")
 
-    def request(self, request: secretsd.Request) -> secretsd.Response:
-        """Send one request line and parse one response line."""
-        payload = (request.model_dump_json() + "\n").encode("utf-8")
+    def exchange(self, payload: bytes) -> secretsd.Response:
+        """Send one raw request line and parse one response line."""
         client = self._connect()
         try:
             client.sendall(payload)
@@ -225,6 +251,10 @@ class DaemonHarness:
         finally:
             client.close()
         return secretsd.Response.model_validate_json(raw.decode("utf-8"))
+
+    def request(self, request: secretsd.Request) -> secretsd.Response:
+        """Send one token-enveloped request line and parse one response line."""
+        return self.exchange(_envelope(self.endpoint.token, request))
 
     def close(self) -> None:
         """Stop the daemon thread."""
@@ -244,13 +274,9 @@ def running_daemon(
     idle: float = 600,
     hard: float = 7200,
 ) -> Iterator[DaemonHarness]:
-    """Yield a started daemon and always shut it down afterwards.
-
-    The socket lives in a short temporary directory because macOS caps
-    AF_UNIX paths below the length of pytest's per-test tmp_path.
-    """
-    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
-        path = Path(socket_dir) / "s.sock"
+    """Yield a started daemon and always shut it down afterwards."""
+    with TemporaryDirectory(prefix="sd-") as endpoint_dir:
+        path = Path(endpoint_dir) / "daemon.json"
         harness = DaemonHarness(
             monkeypatch, path, file, runner, clock, idle=idle, hard=hard
         )
@@ -318,7 +344,7 @@ def test_an_expired_request_answers_locked_and_then_exits(
         assert response.data is None, "expired operation must return no data"
         daemon.thread.join(timeout=5)
         assert not daemon.thread.is_alive(), "a locked daemon must stop after answering"
-        assert daemon.path.is_socket(), "expiry must not remove the socket file"
+        assert not daemon.path.exists(), "clean shutdown must remove the endpoint file"
 
 
 @pytest.mark.parametrize(
@@ -336,7 +362,7 @@ def test_an_expired_daemon_exits_without_a_request(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A daemon whose window closes stops on its own, leaving only a stale socket."""
+    """A daemon whose window closes stops on its own and removes its endpoint."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
@@ -352,13 +378,10 @@ def test_an_expired_daemon_exits_without_a_request(
         assert not daemon.thread.is_alive(), (
             "an expired daemon must stop without waiting for a request"
         )
-        assert daemon.path.is_socket(), (
-            "the stopped daemon must leave its socket behind"
+        assert not daemon.path.exists(), (
+            "the stopped daemon must remove its own endpoint file"
         )
         assert len(runner.calls) == 1, "startup must decrypt once and serve nothing"
-        with pytest.raises(OSError), socket(AF_UNIX, SOCK_STREAM) as probe:
-            probe.settimeout(1)
-            probe.connect(fspath(daemon.path))
     captured = capsys.readouterr()
     assert captured.err == "", "proactive expiry must not print a traceback"
 
@@ -682,70 +705,50 @@ def test_reverse_near_reports_total_when_truncated(
         assert response.data[-1] == "total 12 shown 10"
 
 
-def test_socket_path_uses_runtime_directory_when_set(
+def test_endpoint_path_is_repo_local() -> None:
+    """The endpoint file lives inside this checkout's cache directory."""
+    repository = Path(__file__).resolve().parents[2]
+    path = secretsd.endpoint_path()
+    assert path == repository / ".cache" / "ledger" / "daemon.json"
+    assert path.is_relative_to(repository)
+
+
+@pytest.mark.parametrize(
+    ("port", "token"),
+    [
+        pytest.param(0, "token", id="port-zero"),
+        pytest.param(65536, "token", id="port-high"),
+        pytest.param(1234, "", id="empty-token"),
+    ],
+)
+def test_endpoint_rejects_invalid_port_or_token(port: int, token: str) -> None:
+    """The endpoint model bounds the port and requires a non-empty token."""
+    with pytest.raises(ValidationError):
+        secretsd.Endpoint(port=port, token=token)
+
+
+def test_endpoint_publishes_a_port_and_hex_token(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The socket lives under XDG_RUNTIME_DIR when the variable is present."""
-    runtime = Path(tmp_path)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", fspath(runtime))
-    assert secretsd.socket_path() == runtime / "ledger-secrets.sock"
+    """A serving daemon publishes a loopback port and a 256-bit hex token."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        assert 1 <= daemon.endpoint.port <= 65535, "the port must be usable"
+        assert len(daemon.endpoint.token) == 64, "the token must be 32 bytes of hex"
+        assert set(daemon.endpoint.token) <= set("0123456789abcdef")
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "a token-authenticated request should succeed"
 
 
-def test_socket_path_falls_back_to_the_cache_directory(
+def test_endpoint_file_is_created_private(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without XDG_RUNTIME_DIR the socket sits under the cache directory."""
-    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    cache = Path(tmp_path) / "cache"
-    monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
-    path = secretsd.socket_path()
-    assert path == cache / "ledger" / "secrets.sock", (
-        "the fallback must live in the cache directory"
-    )
-    assert "__pycache__" not in path.parts, (
-        "a directory tooling empties must not hold the socket"
-    )
-
-
-def test_socket_path_falls_back_to_the_home_cache(
-    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An unset XDG_CACHE_HOME falls back to ~/.cache, so the path stays per-user."""
-    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-    home = Path(tmp_path) / "home"
-    monkeypatch.setenv("HOME", fspath(home))
-    assert secretsd.socket_path() == home / ".cache" / "ledger" / "secrets.sock"
-
-
-def test_a_changed_tmpdir_does_not_move_the_socket(
-    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """TMPDIR must not move the fallback, so a sandboxed client agrees with the owner."""
-    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    cache = Path(tmp_path) / "cache"
-    monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
-    # A fresh process starts with no cached temp directory, so clear it each time.
-    sandbox_tmp = Path(tmp_path) / "sandbox-tmp"
-    owner_tmp = Path(tmp_path) / "owner-tmp"
-    sandbox_tmp.mkdir()
-    owner_tmp.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", None)
-    monkeypatch.setenv("TMPDIR", fspath(sandbox_tmp))
-    sandboxed = secretsd.socket_path()
-    monkeypatch.setattr(tempfile, "tempdir", None)
-    monkeypatch.setenv("TMPDIR", fspath(owner_tmp))
-    owner = secretsd.socket_path()
-    assert owner == sandboxed, "a changed TMPDIR must not move the socket"
-    assert owner == cache / "ledger" / "secrets.sock", (
-        "the socket must sit in the cache directory, not a temp directory"
-    )
-
-
-def test_fresh_socket_is_created_private(
-    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A new daemon socket is a file with mode 0600."""
+    """A new daemon endpoint file has mode 0600."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
@@ -755,80 +758,52 @@ def test_fresh_socket_is_created_private(
     with running_daemon(monkeypatch, file, runner, clock) as daemon:
         status = daemon.request(secretsd.Request(op="status"))
         assert status.ok is True, "daemon should be serving"
-        assert daemon.path.is_socket(), "daemon should create a unix socket file"
-        socket_mode = S_IMODE(daemon.path.stat().st_mode)
-        assert socket_mode == 0o600, "socket mode should be 0600"
+        assert daemon.path.is_file(), "daemon should create a regular endpoint file"
+        endpoint_mode = S_IMODE(daemon.path.stat().st_mode)
+        assert endpoint_mode == 0o600, "endpoint mode should be 0600"
 
 
-def test_serve_creates_the_missing_fallback_directory(
+def test_endpoint_directory_is_created_only_after_decrypt(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A fallback socket whose cache directory is absent still serves."""
+    """A missing endpoint directory is created privately once decrypt succeeds."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
     clock = Clock(0.0)
     runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    path = Path(tmp_path) / "cache" / "ledger" / "daemon.json"
+    assert not path.parent.exists(), "the fixture must start without the directory"
 
-    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
-        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-        monkeypatch.setenv("XDG_CACHE_HOME", fspath(Path(socket_dir) / "cache"))
-        path = secretsd.socket_path()
-        assert not path.parent.exists(), "the fixture must start without the directory"
-        daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
-        try:
-            status = daemon.request(secretsd.Request(op="status"))
-            assert status.ok is True, (
-                "a missing cache directory must not stop the daemon"
-            )
-            assert path.is_socket(), "the daemon must bind inside the created directory"
-        finally:
-            daemon.close()
+    daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+    try:
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon should serve from the created directory"
+        assert path.is_file(), "the endpoint should live inside the created directory"
+        assert S_IMODE(path.parent.stat().st_mode) == 0o700, (
+            "the endpoint directory should be private"
+        )
+    finally:
+        daemon.close()
 
 
-def test_serve_leaves_a_runtime_directory_path_to_fail_at_bind(
-    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+def test_a_refused_start_creates_no_endpoint_directory(
+    tmp_path: PathLike[str],
 ) -> None:
-    """A path outside the fallback is never created, so a broken runtime path is loud."""
+    """A decrypt that fails does so before the endpoint directory is made."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
     clock = Clock(0.0)
-    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
-
-    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
-        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-        monkeypatch.setenv("XDG_CACHE_HOME", fspath(Path(socket_dir) / "cache"))
-        absent = Path(socket_dir) / "absent"
-        with pytest.raises(OSError, match="No such file or directory"):
-            secretsd.serve(
-                path=absent / "s.sock", file=file, runner=runner, clock=clock
-            )
-        assert not absent.exists(), "a refused start must leave no directory behind"
-
-
-def test_a_refused_start_creates_no_fallback_directory(
-    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A decrypt that fails does so before the fallback directory is made."""
-    file = Path(tmp_path) / "mappings.yml"
-    file.write_text("placeholder")
-    utime(file, ns=(BASE_MTIME, BASE_MTIME))
-    clock = Clock(0.0)
+    path = Path(tmp_path) / "cache" / "ledger" / "daemon.json"
 
     def failing(args: list[str], input: str | None = None) -> str:
         """Raise what sops reports when it cannot decrypt the mapping."""
         raise CalledProcessError(1, ["injected-marker"])
 
-    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
-        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-        cache = Path(socket_dir) / "cache"
-        monkeypatch.setenv("XDG_CACHE_HOME", fspath(cache))
-        with pytest.raises(CalledProcessError):
-            secretsd.serve(
-                path=secretsd.socket_path(), file=file, runner=failing, clock=clock
-            )
-        assert not cache.exists(), "a failed decrypt must leave no directory behind"
+    with pytest.raises(CalledProcessError):
+        secretsd.serve(path=path, file=file, runner=failing, clock=clock)
+    assert not path.parent.exists(), "a failed decrypt must leave no directory behind"
 
 
 def test_a_request_key_must_be_a_uuid() -> None:
@@ -838,77 +813,173 @@ def test_a_request_key_must_be_a_uuid() -> None:
         secretsd.Request(op="set", key='x"] ')
 
 
-def test_a_stale_socket_does_not_block_the_next_start(
+def test_a_stale_endpoint_is_replaced_by_the_next_start(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A socket left by a killed daemon is replaced, not fatal."""
+    """A valid endpoint left by a killed daemon is replaced, not fatal."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
     clock = Clock(0.0)
     runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    path = Path(tmp_path) / "cache" / "ledger" / "daemon.json"
+    path.parent.mkdir(parents=True)
+    with socket(AF_INET, SOCK_STREAM) as closed:
+        closed.bind(("127.0.0.1", 0))
+        stale_port = closed.getsockname()[1]
+    stale = secretsd.Endpoint(port=stale_port, token="stale-token")
+    path.write_text(stale.model_dump_json(), encoding="utf-8")
 
-    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
-        path = Path(socket_dir) / "s.sock"
-        stale = socket(AF_UNIX, SOCK_STREAM)
-        stale.bind(fspath(path))
-        stale.close()
-        assert path.is_socket(), "the fixture must leave a socket behind"
-        daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
-        try:
-            status = daemon.request(secretsd.Request(op="status"))
-            assert status.ok is True, "a stale socket must not block the daemon"
-            assert daemon.path.is_socket(), "the stale socket must be replaced"
-        finally:
-            daemon.close()
+    daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+    try:
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "a stale endpoint must not block the daemon"
+        assert daemon.endpoint.token != stale.token, (
+            "the stale endpoint must be replaced"
+        )
+    finally:
+        daemon.close()
 
 
-def test_an_exited_daemons_socket_is_replaced_by_the_next_serve(
+def test_a_corrupt_endpoint_is_replaced_by_the_next_start(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The stale socket left by an idle exit is replaced by the next daemon."""
+    """A corrupt endpoint file is overwritten with a fresh endpoint."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    path = Path(tmp_path) / "cache" / "ledger" / "daemon.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("{not-json", encoding="utf-8")
+
+    daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+    try:
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "a corrupt endpoint must not block the daemon"
+        published = secretsd.Endpoint.model_validate_json(
+            path.read_text(encoding="utf-8")
+        )
+        assert published == daemon.endpoint, "the endpoint must be replaced"
+    finally:
+        daemon.close()
+
+
+def test_clean_shutdown_removes_its_endpoint(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clean shutdown removes the endpoint file it published."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    path = Path(tmp_path) / "daemon.json"
+
+    daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+    try:
+        assert path.is_file(), "a serving daemon must publish its endpoint"
+    finally:
+        daemon.close()
+    assert not path.exists(), "clean shutdown must remove its own endpoint"
+
+
+def test_shutdown_keeps_a_replacement_daemons_endpoint(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A shutdown never unlinks an endpoint that a replacement wrote."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    path = Path(tmp_path) / "daemon.json"
+
+    daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+    replacement = secretsd.Endpoint(
+        port=daemon.endpoint.port, token="replacement-token"
+    )
+    try:
+        path.write_text(replacement.model_dump_json(), encoding="utf-8")
+    finally:
+        daemon.close()
+    current = secretsd.Endpoint.model_validate_json(path.read_text(encoding="utf-8"))
+    assert current == replacement, "a replacement endpoint must survive shutdown"
+
+
+def test_an_exited_daemons_endpoint_is_replaced_by_the_next_serve(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After an idle exit removes its endpoint, the next serve starts cleanly."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
     clock = Clock(0.0)
     runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
     monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 0.01)
+    path = Path(tmp_path) / "daemon.json"
 
-    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
-        path = Path(socket_dir) / "s.sock"
-        first = DaemonHarness(
-            monkeypatch, path, file, runner, clock, idle=1.0, hard=60.0
-        )
+    first = DaemonHarness(monkeypatch, path, file, runner, clock, idle=1.0, hard=60.0)
+    try:
+        clock.now = 2.0
+        first.thread.join(timeout=5)
+        assert not first.thread.is_alive(), "the first daemon must exit on idle"
+        assert not path.exists(), "the exited daemon must remove its endpoint"
+        second = DaemonHarness(monkeypatch, path, file, runner, clock)
         try:
-            clock.now = 2.0
-            first.thread.join(timeout=5)
-            assert not first.thread.is_alive(), "the first daemon must exit on idle"
-            assert path.is_socket(), "the exited daemon must leave a stale socket"
-            second = DaemonHarness(monkeypatch, path, file, runner, clock)
-            try:
-                status = second.request(secretsd.Request(op="status"))
-                assert status.ok is True, "the next serve must replace the stale socket"
-                assert status.data == "unlocked", "the replacement must serve requests"
-            finally:
-                second.close()
+            status = second.request(secretsd.Request(op="status"))
+            assert status.ok is True, "the next serve must publish a new endpoint"
+            assert status.data == "unlocked", "the replacement must serve requests"
         finally:
-            first.close()
+            second.close()
+    finally:
+        first.close()
 
 
-def test_a_file_at_the_socket_path_is_refused() -> None:
-    """A file parked at the socket path is reported, never destroyed."""
-    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
-        path = Path(socket_dir) / "s.sock"
-        path.write_text("parked")
-        with pytest.raises(OSError, match="is not a socket"):
-            secretsd._remove_stale_socket(path)
-        assert path.read_text() == "parked", "the parked file must survive"
+def test_a_directory_at_the_endpoint_path_is_refused(
+    tmp_path: PathLike[str],
+) -> None:
+    """A directory parked at the endpoint path is reported, never destroyed."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    path = Path(tmp_path) / "daemon.json"
+    path.mkdir()
+
+    with pytest.raises(OSError, match="is not a regular file"):
+        secretsd.serve(path=path, file=file, runner=runner, clock=clock)
+    assert path.is_dir(), "the parked directory must survive"
 
 
-def test_a_second_daemon_refuses_a_running_socket(
+def test_a_symlink_at_the_endpoint_path_is_refused(
+    tmp_path: PathLike[str],
+) -> None:
+    """A symlink at the endpoint path is refused without touching its target."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    path = Path(tmp_path) / "daemon.json"
+    target = Path(tmp_path) / "parked.txt"
+    target.write_text("parked", encoding="utf-8")
+    path.symlink_to(target)
+
+    with pytest.raises(OSError, match="is not a regular file"):
+        secretsd.serve(path=path, file=file, runner=runner, clock=clock)
+    assert path.is_symlink(), "the parked symlink must survive"
+    assert target.read_text(encoding="utf-8") == "parked", (
+        "the symlink target must survive"
+    )
+
+
+def test_a_second_daemon_refuses_a_running_endpoint(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A start on a live socket is refused instead of stealing it."""
+    """A start against a live endpoint is refused instead of stealing it."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
@@ -929,7 +1000,7 @@ def test_a_second_daemon_refuses_a_running_socket(
         second.join(timeout=5)
         assert not second.is_alive(), "the second daemon must stop instead of serving"
         assert len(refusals) == 1, "the second daemon must raise exactly once"
-        assert "in use by a running daemon" in str(refusals[0])
+        assert str(refusals[0]) == "another daemon is already running"
         status = daemon.request(secretsd.Request(op="status"))
         assert status.ok is True, "the running daemon must keep serving"
 
@@ -947,8 +1018,8 @@ def test_a_connect_and_close_leaves_no_traceback(
     runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
 
     with running_daemon(monkeypatch, file, runner, clock) as daemon:
-        with socket(AF_UNIX, SOCK_STREAM) as probe:
-            probe.connect(fspath(daemon.path))
+        with socket(AF_INET, SOCK_STREAM) as probe:
+            probe.connect(("127.0.0.1", daemon.endpoint.port))
         status = daemon.request(secretsd.Request(op="status"))
         assert status.ok is True, "the daemon must keep serving after a probe"
     captured = capsys.readouterr()
@@ -974,22 +1045,84 @@ def test_a_malformed_request_line_gets_an_error_response(
     runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
 
     with running_daemon(monkeypatch, file, runner, clock) as daemon:
-        with socket(AF_UNIX, SOCK_STREAM) as junk:
-            junk.connect(fspath(daemon.path))
-            junk.settimeout(5.0)
-            junk.sendall(payload)
-            raw = b""
-            while not raw.endswith(b"\n"):
-                chunk = junk.recv(4096)
-                assert chunk, "a bad request must still get one line back"
-                raw += chunk
-        response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
+        response = daemon.exchange(payload)
         assert response.ok is False, "a bad request must not succeed"
         assert response.error == "bad request", "a bad request must say bad request"
         status = daemon.request(secretsd.Request(op="status"))
         assert status.ok is True, "the daemon must keep serving after a bad request"
     captured = capsys.readouterr()
     assert captured.err == "", "a bad request must not print a traceback"
+
+
+@pytest.mark.parametrize(
+    ("payload", "marker"),
+    [
+        (b'{"request":{"op":"status"}}\n', ""),
+        (b'{"token":123,"request":{"op":"status"}}\n', ""),
+        (b'{"token":"hidden-marker"}\n', "hidden-marker"),
+        (
+            b'{"token":"hidden-marker","request":{"op":"not-an-op"}}\n',
+            "hidden-marker",
+        ),
+    ],
+    ids=["missing-token", "invalid-token", "missing-request", "invalid-request"],
+)
+def test_a_malformed_envelope_gets_a_bad_request(
+    payload: bytes,
+    marker: str,
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An envelope missing fields or carrying a bad request is refused generically."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        response = daemon.exchange(payload)
+        assert response.ok is False, "a malformed envelope must not succeed"
+        assert response.error == "bad request", "a malformed envelope is a bad request"
+        if marker:
+            assert marker not in response.model_dump_json(), (
+                "a token must never be echoed"
+            )
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, (
+            "the daemon must keep serving after a malformed envelope"
+        )
+    captured = capsys.readouterr()
+    assert captured.err == "", "a malformed envelope must not print a traceback"
+
+
+def test_a_wrong_token_is_unauthorized_without_leaking_a_token(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A wrong token is refused as unauthorized and neither token is echoed."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    wrong = "wrong-token-marker"
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        response = daemon.exchange(_envelope(wrong, secretsd.Request(op="status")))
+        assert response.ok is False, "a wrong token must not succeed"
+        assert response.error == "unauthorized", "a wrong token must be unauthorized"
+        rendered = response.model_dump_json()
+        assert wrong not in rendered, "the presented token must not be echoed"
+        assert daemon.endpoint.token not in rendered, (
+            "the daemon token must not be leaked"
+        )
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must keep serving after a wrong token"
+    captured = capsys.readouterr()
+    assert captured.err == "", "a wrong token must not print a traceback"
 
 
 def test_a_client_disconnect_after_a_request_is_quiet(
@@ -1017,11 +1150,11 @@ def test_a_client_disconnect_after_a_request_is_quiet(
 
     monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 60.0)
     with running_daemon(monkeypatch, file, inner, clock) as daemon:
-        client = socket(AF_UNIX, SOCK_STREAM)
+        client = socket(AF_INET, SOCK_STREAM)
         try:
-            client.connect(fspath(daemon.path))
-            payload = secretsd.Request(op="status").model_dump_json() + "\n"
-            client.sendall(payload.encode("utf-8"))
+            client.connect(("127.0.0.1", daemon.endpoint.port))
+            payload = _envelope(daemon.endpoint.token, secretsd.Request(op="status"))
+            client.sendall(payload)
             assert waiting.wait(timeout=5.0), "the daemon must read the request"
         finally:
             client.close()
@@ -1046,8 +1179,8 @@ def test_a_silent_client_cannot_stall_the_daemon(
     monkeypatch.setattr(secretsd, "_READ_TIMEOUT", 0.2)
 
     with running_daemon(monkeypatch, file, runner, clock) as daemon:
-        with socket(AF_UNIX, SOCK_STREAM) as silent:
-            silent.connect(fspath(daemon.path))
+        with socket(AF_INET, SOCK_STREAM) as silent:
+            silent.connect(("127.0.0.1", daemon.endpoint.port))
             silent.settimeout(2.0)
             assert silent.recv(1) == b"", (
                 "a silent client must be closed on its deadline"

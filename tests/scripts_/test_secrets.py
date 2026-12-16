@@ -5,7 +5,6 @@ values. Nothing here decrypts real data, encrypts real data, or inspects
 ``secrets/mappings.yml``.
 """
 
-import socket as socket_module
 import sys
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -14,11 +13,10 @@ from io import IOBase, StringIO
 from json import dumps
 from os import PathLike, close, dup, fspath, pipe, write
 from pathlib import Path
-from socket import SOCK_STREAM, socket
+from socket import AF_INET, SOCK_STREAM, socket
 from subprocess import PIPE, CalledProcessError
-from tempfile import TemporaryDirectory, gettempdir
+from tempfile import TemporaryDirectory
 from threading import Barrier, Lock, Thread
-from typing import cast
 
 import pytest
 
@@ -42,14 +40,25 @@ FIRST_VALUE = "alpha-value-0001"
 """Synthetic value for the second key."""
 SECOND_VALUE = "bravo-value-0002"
 
-"""Typeshed omits the POSIX-only constant on Windows; these tests run on POSIX."""
-AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
+"""Synthetic token written into fake daemon endpoint files."""
+ENDPOINT_TOKEN = "synthetic-endpoint-token"
 
 
-def _wire(op: str, key: str | None, value: str | None) -> bytes:
-    """Build an expected request line from the protocol's three fields."""
-    line = dumps({"op": op, "key": key, "value": value}, separators=(",", ":"))
-    return (line + "\n").encode("utf-8")
+def _wire(
+    op: str,
+    key: str | None,
+    value: str | None,
+    token: str = ENDPOINT_TOKEN,
+) -> bytes:
+    """Build an expected token-enveloped request line from the protocol fields."""
+    frame = dumps(
+        {
+            "token": token,
+            "request": {"op": op, "key": key, "value": value},
+        },
+        separators=(",", ":"),
+    )
+    return (frame + "\n").encode("utf-8")
 
 
 def _assert_unreachable(out: str, path: Path, detail: str) -> None:
@@ -60,7 +69,7 @@ def _assert_unreachable(out: str, path: Path, detail: str) -> None:
         "the pause line must stay first and unchanged"
     )
     assert lines[1].startswith(f"daemon at {path} failed: "), (
-        "the second line must name the socket path the client tried"
+        "the second line must name the endpoint path the client tried"
     )
     assert detail in lines[1], "the second line must carry the error"
 
@@ -84,6 +93,7 @@ class FakeDaemon:
     """Answer one canned response for each connection and record requests."""
 
     path: Path
+    token: str
     received: list[bytes]
     sock: socket
     thread: Thread
@@ -99,17 +109,20 @@ class FakeDaemon:
         *,
         stop_after: bool = False,
     ) -> None:
-        """Bind a short unix socket and start the serving thread."""
+        """Bind a loopback listener, publish its endpoint, and start serving."""
         self.path = path
         self.response = response
         self.count = count
         self.stop_after = stop_after
+        self.token = ENDPOINT_TOKEN
         self.received = []
-        self.sock = socket(AF_UNIX, SOCK_STREAM)
-        self.sock.bind(fspath(path))
+        self.sock = socket(AF_INET, SOCK_STREAM)
+        self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(
             max(count, 16)
         )  # probes and retried requests queue before accept
+        endpoint = secretsd.Endpoint(port=self.sock.getsockname()[1], token=self.token)
+        self.path.write_text(endpoint.model_dump_json(), encoding="utf-8")
         self.thread = Thread(target=self._serve, daemon=True)
         self.thread.start()
 
@@ -149,13 +162,9 @@ class FakeDaemon:
 
 
 @contextmanager
-def short_socket_path(name: str = "s.sock") -> Iterator[Path]:
-    """Yield a unix socket path inside a short temporary directory.
-
-    macOS caps AF_UNIX paths below the length of pytest's per-test ``tmp_path``,
-    so socket tests keep their paths under the temporary directory root.
-    """
-    with TemporaryDirectory(prefix="secrets-cli-", dir=gettempdir()) as temp:
+def temp_endpoint(name: str = "daemon.json") -> Iterator[Path]:
+    """Yield an endpoint file path inside a fresh temporary directory."""
+    with TemporaryDirectory(prefix="secrets-cli-") as temp:
         yield Path(temp) / name
 
 
@@ -167,9 +176,9 @@ def fake_daemon(
     *,
     stop_after: bool = False,
 ) -> Iterator[FakeDaemon]:
-    """Point the CLI at a real short-path socket with canned responses."""
-    with short_socket_path() as path:
-        monkeypatch.setattr(secretsd, "socket_path", lambda: path)
+    """Point the CLI at a real loopback endpoint with canned responses."""
+    with temp_endpoint() as path:
+        monkeypatch.setattr(secretsd, "endpoint_path", lambda: path)
         daemon = FakeDaemon(path, response, count, stop_after=stop_after)
         try:
             yield daemon
@@ -191,9 +200,8 @@ class SpawningDaemon:
         self.response = response
 
     def __call__(self, address: PathLike[str]) -> str | None:
-        """Remove a dead socket, start a fake daemon there, and return success."""
+        """Start a fake daemon that publishes the endpoint at ``address``."""
         path = Path(address)
-        path.unlink(missing_ok=True)
         self.addresses.append(address)
         self.daemons.append(FakeDaemon(path, self.response))
         return None
@@ -456,10 +464,10 @@ def test_value_command_starts_missing_daemon(
     expected_request: bytes,
 ) -> None:
     """Every value command starts a missing daemon and then succeeds."""
-    with short_socket_path() as path:
+    with temp_endpoint() as path:
         spawner = SpawningDaemon(response)
         monkeypatch.setattr(secrets, "_spawn_daemon", spawner)
-        monkeypatch.setattr(secretsd, "socket_path", lambda: path)
+        monkeypatch.setattr(secretsd, "endpoint_path", lambda: path)
         if stdin_text is not None:
             monkeypatch.setattr(sys, "stdin", StringIO(stdin_text))
         try:
@@ -477,7 +485,7 @@ def test_locked_daemon_is_replaced_and_request_retried(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A locked answer waits for the daemon to stop, starts one, and retries."""
-    with short_socket_path() as path:
+    with temp_endpoint() as path:
         old = FakeDaemon(
             path,
             secretsd.Response(ok=False, error="locked"),
@@ -511,8 +519,8 @@ def test_locked_response_exits_four_only_when_retried_request_is_locked(
         secrets.status_main,
     )
     for call in calls:
-        with short_socket_path() as path:
-            monkeypatch.setattr(secretsd, "socket_path", lambda: path)
+        with temp_endpoint() as path:
+            monkeypatch.setattr(secretsd, "endpoint_path", lambda: path)
             old = FakeDaemon(
                 path,
                 secretsd.Response(ok=False, error="locked"),
@@ -543,7 +551,7 @@ def test_malformed_daemon_response_is_an_error_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A response that is not JSON or UTF-8 exits 3 with one error line and no traceback."""
-    with short_socket_path() as path:
+    with temp_endpoint() as path:
         daemon = FakeDaemon(path, payload)
         try:
             assert secrets.get_main(FIRST_KEY, path=path) == 3
@@ -575,7 +583,7 @@ def test_spawn_failure_prints_pause_line_and_error_exit_three(
             close(child_fd)
         return FakeProcess(3)
 
-    with short_socket_path("absent") as absent:
+    with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
         assert secrets.get_main(FIRST_KEY, path=absent) == 3
         captured = capsys.readouterr()
@@ -612,7 +620,7 @@ def test_spawn_daemon_returns_child_stderr_when_startup_fails(
         del address
         return False
 
-    with short_socket_path("absent") as absent:
+    with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
         monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
         error = secrets._spawn_daemon(absent)
@@ -640,7 +648,7 @@ def test_spawn_daemon_leaves_child_stderr_writable_after_start(
         del address
         return True
 
-    with short_socket_path("absent") as absent:
+    with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
         monkeypatch.setattr(secrets, "_daemon_answers", ready)
         try:
@@ -667,14 +675,14 @@ def test_spawn_daemon_returns_launch_error(
         """Raise the error a missing launcher would raise."""
         raise OSError("injected exec failure")
 
-    with short_socket_path("absent") as absent:
+    with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", failing_popen)
         error = secrets._spawn_daemon(absent)
     assert error is not None
     assert "injected exec failure" in error
 
 
-def test_spawn_daemon_polls_until_the_socket_answers(
+def test_spawn_daemon_polls_until_the_endpoint_answers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A running child is polled until the daemon starts answering."""
@@ -691,7 +699,7 @@ def test_spawn_daemon_polls_until_the_socket_answers(
     def no_sleep(seconds: float) -> None:
         """Skip the poll delay in this test."""
 
-    with short_socket_path("absent") as absent:
+    with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
         monkeypatch.setattr(secrets, "_daemon_answers", daemon_answers)
         monkeypatch.setattr(secrets, "sleep", no_sleep)
@@ -701,13 +709,13 @@ def test_spawn_daemon_polls_until_the_socket_answers(
 def test_two_clients_race_to_start_one_daemon(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two clients that both find no daemon share the one that wins the socket."""
+    """Two clients that both find no daemon share the one that wins the endpoint."""
     barrier = Barrier(2)
     lock = Lock()
     daemons: list[FakeDaemon] = []
     spawned: list[list[str]] = []
 
-    with short_socket_path() as path:
+    with temp_endpoint() as path:
 
         def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
             """Wait for the other launcher, then start one daemon or lose the bind."""
@@ -754,14 +762,14 @@ def test_absent_daemon_exits_three_with_pause_line_and_path(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A socket that cannot be reached or started prints the pause line and path."""
+    """An endpoint that cannot be reached or started prints the pause line and path."""
 
     def failing_spawn(address: PathLike[str]) -> str | None:
         """Report why the client could not start a daemon."""
         return "autostart refused"
 
-    with short_socket_path("absent") as absent:
-        monkeypatch.setattr(secretsd, "socket_path", lambda: absent)
+    with temp_endpoint("absent") as absent:
+        monkeypatch.setattr(secretsd, "endpoint_path", lambda: absent)
         monkeypatch.setattr(secrets, "_spawn_daemon", failing_spawn)
         assert secrets.get_main(FIRST_KEY) == 3
         captured = capsys.readouterr()
@@ -773,13 +781,13 @@ def test_status_reports_an_unreachable_daemon_with_its_path(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Status names the socket it could not reach and keeps exit code 3."""
+    """Status names the endpoint it could not reach and keeps exit code 3."""
 
     def failing_spawn(address: PathLike[str]) -> str | None:
         """Report why the client could not start a daemon."""
         return "autostart refused"
 
-    with short_socket_path("absent") as absent:
+    with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "_spawn_daemon", failing_spawn)
         assert secrets.status_main(path=absent) == 3
         captured = capsys.readouterr()
@@ -787,93 +795,68 @@ def test_status_reports_an_unreachable_daemon_with_its_path(
     assert captured.err == ""
 
 
-def test_sandbox_tmpdir_does_not_move_the_home_cache_socket(
-    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """SANDBOX_RUNTIME and a changed TMPDIR keep the socket in the home cache."""
-    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-    monkeypatch.setenv("SANDBOX_RUNTIME", "1")
-    home = Path(tmp_path) / "home"
-    monkeypatch.setenv("HOME", fspath(home))
-    sandbox_tmp = Path(tmp_path) / "sandbox-tmp"
-    owner_tmp = Path(tmp_path) / "owner-tmp"
-    sandbox_tmp.mkdir()
-    owner_tmp.mkdir()
-    monkeypatch.setenv("TMPDIR", fspath(sandbox_tmp))
-    sandboxed = secretsd.socket_path()
-    monkeypatch.setenv("TMPDIR", fspath(owner_tmp))
-    owner = secretsd.socket_path()
-    assert sandboxed == owner, "a changed TMPDIR must not move the socket"
-    assert owner == home / ".cache" / "ledger" / "secrets.sock"
-
-
-def test_auto_start_creates_and_uses_the_fallback_socket_directory(
+def test_auto_start_creates_and_uses_the_endpoint_directory(
     tmp_path: PathLike[str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """An auto-started daemon makes the missing fallback directory and serves."""
+    """An auto-started daemon creates a missing endpoint directory and serves."""
     mapping = Path(tmp_path) / "mappings.yml"
     mapping.write_text("placeholder", encoding="utf-8")
+    path = Path(tmp_path) / "cache" / "ledger" / "daemon.json"
 
     def runner(args: list[str], input: str | None = None) -> str:
         """Return a synthetic decrypted mapping for the daemon's first read."""
         del args, input
         return dumps({FIRST_KEY: FIRST_VALUE})
 
-    with TemporaryDirectory(prefix="sf-", dir=gettempdir()) as temp:
-        home = Path(temp) / "h"
-        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-        monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-        monkeypatch.setenv("SANDBOX_RUNTIME", "1")
-        monkeypatch.setenv("HOME", fspath(home))
-        path = secretsd.socket_path()
-        assert not path.parent.exists(), "the fixture must start without the directory"
-        monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 0.01)
-        clock_now = [0.0]
+    monkeypatch.setattr(secretsd, "endpoint_path", lambda: path)
+    assert not path.parent.exists(), "the fixture must start without the directory"
+    monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 0.01)
+    clock_now = [0.0]
 
-        def clock() -> float:
-            """Return the test clock so the daemon can expire on demand."""
-            return clock_now[0]
+    def clock() -> float:
+        """Return the test clock so the daemon can expire on demand."""
+        return clock_now[0]
 
-        process = FakeProcess(None)
-        codes: list[int] = []
+    process = FakeProcess(None)
+    codes: list[int] = []
 
-        def serve() -> None:
-            """Run the daemon command in a thread in place of the child process."""
-            codes.append(secrets.daemon_main(file=mapping, runner=runner, clock=clock))
+    def serve() -> None:
+        """Run the daemon command in a thread in place of the child process."""
+        codes.append(secrets.daemon_main(file=mapping, runner=runner, clock=clock))
 
-        thread = Thread(target=serve, daemon=True)
+    thread = Thread(target=serve, daemon=True)
 
-        def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
-            """Start the in-thread daemon instead of a subprocess."""
-            del args, kwargs
-            thread.start()
-            return process
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Start the in-thread daemon instead of a subprocess."""
+        del args, kwargs
+        thread.start()
+        return process
 
-        monkeypatch.setattr(secrets, "Popen", fake_popen)
-        try:
-            assert secrets.status_main() == 0
-            captured = capsys.readouterr()
-            assert captured.out == "unlocked\n"
-            assert captured.err == ""
-            assert path.parent.is_dir(), "the daemon must create the fallback directory"
-            assert path.is_socket(), "the daemon must bind inside the created directory"
+    monkeypatch.setattr(secrets, "Popen", fake_popen)
+    try:
+        assert secrets.status_main() == 0
+        captured = capsys.readouterr()
+        assert captured.out == "unlocked\n"
+        assert captured.err == ""
+        assert path.parent.is_dir(), "the daemon must create the endpoint directory"
+        assert path.is_file(), "the daemon must publish its endpoint inside it"
+        clock_now[0] = 601.0
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "the auto-started daemon must exit on idle"
+        assert codes == [0], "the daemon command must return zero"
+        assert not path.exists(), "clean shutdown must remove the endpoint"
+    finally:
+        if thread.is_alive():
             clock_now[0] = 601.0
             thread.join(timeout=5)
-            assert not thread.is_alive(), "the auto-started daemon must exit on idle"
-            assert codes == [0], "the daemon command must return zero"
-        finally:
-            if thread.is_alive():
-                clock_now[0] = 601.0
-                thread.join(timeout=5)
 
 
 def test_daemon_main_calls_serve_with_cli_dependencies(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The daemon subcommand forwards the socket, file, runner, and clock."""
+    """The daemon subcommand forwards the endpoint, file, runner, and clock."""
     calls: list[dict[str, object]] = []
 
     def serve(**kwargs: object) -> None:
@@ -887,7 +870,7 @@ def test_daemon_main_calls_serve_with_cli_dependencies(
         return 0.0
 
     runner = RecordingRunner()
-    path = Path(tmp_path) / "s.sock"
+    path = Path(tmp_path) / "daemon.json"
     assert secrets.daemon_main(path=path, runner=runner, clock=clock) == 0
     assert calls == [
         {
@@ -927,7 +910,9 @@ def test_a_malformed_mapping_exits_three_with_the_pause_line(
         return bad.read_text(encoding="utf-8")
 
     assert (
-        secrets.daemon_main(file=bad, path=Path(tmp_path) / "s.sock", runner=broken)
+        secrets.daemon_main(
+            file=bad, path=Path(tmp_path) / "daemon.json", runner=broken
+        )
         == 3
     )
     captured = capsys.readouterr()
@@ -947,7 +932,7 @@ def test_a_mapping_that_cannot_be_decrypted_exits_three(
         raise CalledProcessError(1, ["injected-marker"])
 
     monkeypatch.setattr(secrets, "_run_sops", failing)
-    assert secrets.daemon_main(file=FIXTURE, path=Path(tmp_path) / "s.sock") == 3
+    assert secrets.daemon_main(file=FIXTURE, path=Path(tmp_path) / "daemon.json") == 3
     captured = capsys.readouterr()
     assert captured.out == f"{secrets.PAUSE_LINE}\n"
     assert "injected-marker" in captured.err, "the monkeypatch must reach the runner"
@@ -981,3 +966,21 @@ def test_daemon_main_reads_the_default_mapping_when_it_runs(
 
     assert secrets.daemon_main() == 0
     assert calls[0]["file"] == moved, "the default mapping must be read at call time"
+
+
+def test_daemon_main_defaults_to_the_repo_endpoint_path(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without an explicit path the daemon serves the repo endpoint file."""
+    calls: list[dict[str, object]] = []
+
+    def serve(**kwargs: object) -> None:
+        """Record the arguments passed to the daemon."""
+        calls.append(kwargs)
+
+    path = Path(tmp_path) / "daemon.json"
+    monkeypatch.setattr(secrets.secretsd, "endpoint_path", lambda: path)
+    monkeypatch.setattr(secrets.secretsd, "serve", serve)
+
+    assert secrets.daemon_main() == 0
+    assert calls[0]["path"] == path

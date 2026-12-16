@@ -14,25 +14,25 @@ success, 1 a daemon refusal, 2 a usage error, 3 an unavailable daemon or I/O
 failure, and 4 a retried request that is still locked. A malformed response
 exits 3 with an `error:` line, including a malformed retry response. When
 ``list`` or ``grep`` cannot read the mapping, it exits 3 with an `error:` line.
-A failed start prints the pause line and the socket path with its error, exiting
-3. A retry that cannot connect prints the same two lines. If a retry is still
-locked, it prints the pause line and exits 4. ``daemon`` prints the pause line
-and an `error:` line, exiting 3, when it cannot serve.
+A failed start prints the pause line and the endpoint path with its error,
+exiting 3. A retry that cannot connect prints the same two lines. If a retry
+is still locked, it prints the pause line and exits 4. ``daemon`` prints the
+pause line and an `error:` line, exiting 3, when it cannot serve.
 """
 
 import re
-import socket as socket_module
 import sys
 from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Sequence
 from contextlib import suppress
+from json import dumps
 from os import PathLike, fspath
 from pathlib import Path
-from socket import SOCK_STREAM, socket
+from socket import AF_INET, SOCK_STREAM, socket
 from subprocess import DEVNULL, CalledProcessError, Popen, run
 from tempfile import TemporaryFile
 from time import monotonic, sleep
-from typing import TextIO, cast
+from typing import TextIO
 
 from . import secretsd
 from .utils.secret_index import read_keys
@@ -65,10 +65,7 @@ PAUSE_LINE = (
     "state."
 )
 
-"""Typeshed omits the POSIX-only constant on Windows; this command runs on POSIX."""
-_AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
-
-"""Seconds a socket probe waits to connect."""
+"""Seconds a connection probe waits to connect."""
 _PROBE_TIMEOUT = 1.0
 
 """Seconds between shutdown, readiness, and spawn checks."""
@@ -150,18 +147,34 @@ def _print_data(data: str | list[str] | None, *, out: TextIO) -> None:
             print(row, file=out)
 
 
+def _load_endpoint(address: PathLike[str]) -> secretsd.Endpoint:
+    """Read the daemon endpoint published at ``address``."""
+    text = Path(address).read_text(encoding="utf-8")
+    return secretsd.Endpoint.model_validate_json(text)
+
+
+def _frame(token: str, request: secretsd.Request) -> bytes:
+    """Build one newline-terminated token envelope for ``request``."""
+    frame = dumps(
+        {"token": token, "request": request.model_dump(mode="json")},
+        separators=(",", ":"),
+    )
+    return (frame + "\n").encode("utf-8")
+
+
 def _exchange(
     request: secretsd.Request, address: PathLike[str]
-) -> tuple[secretsd.Response | None, OSError | None]:
-    """Send one request to ``address`` and return its response or OS error.
+) -> tuple[secretsd.Response | None, OSError | ValueError | None]:
+    """Send one enveloped request to ``address`` and return its response or error.
 
     Raises:
         ValueError: When the daemon answers with bytes that are not a response.
     """
     try:
-        with socket(_AF_UNIX, SOCK_STREAM) as client:
-            client.connect(fspath(address))
-            client.sendall((request.model_dump_json() + "\n").encode("utf-8"))
+        endpoint = _load_endpoint(address)
+        with socket(AF_INET, SOCK_STREAM) as client:
+            client.connect(("127.0.0.1", endpoint.port))
+            client.sendall(_frame(endpoint.token, request))
             raw = b""
             while not raw.endswith(b"\n"):
                 chunk = client.recv(4096)
@@ -170,7 +183,7 @@ def _exchange(
                         "daemon closed the connection before answering"
                     )
                 raw += chunk
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         return None, exc
     try:
         response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
@@ -180,11 +193,15 @@ def _exchange(
 
 
 def _daemon_answers(address: PathLike[str]) -> bool:
-    """Return True when a daemon accepts a connection on ``address``."""
-    with socket(_AF_UNIX, SOCK_STREAM) as probe:
+    """Return True when a daemon accepts a connection at ``address``."""
+    try:
+        endpoint = _load_endpoint(address)
+    except (OSError, ValueError):
+        return False
+    with socket(AF_INET, SOCK_STREAM) as probe:
         probe.settimeout(_PROBE_TIMEOUT)
         try:
-            probe.connect(fspath(address))
+            probe.connect(("127.0.0.1", endpoint.port))
         except OSError:
             return False
     return True
@@ -193,7 +210,7 @@ def _daemon_answers(address: PathLike[str]) -> bool:
 def _wait_until_stopped(address: PathLike[str], timeout: float = 5.0) -> bool:
     """Wait for a shutting-down daemon to stop accepting connections.
 
-    Returns True when nothing answers on ``address``, and False when a daemon
+    Returns True when nothing answers at ``address``, and False when a daemon
     still answers after ``timeout`` seconds.
     """
     deadline = monotonic() + timeout
@@ -210,8 +227,8 @@ def _spawn_daemon(address: PathLike[str]) -> str | None:
     The child runs detached from the caller's session with startup stderr
     written to an unlinked temporary file, so its stderr stays writable after
     the parent closes its copy. A child that exits after another client's daemon
-    won the bind race leaves the socket answering, so the client continues with
-    that winner. Any failure returns an error string instead of raising.
+    won the bind race leaves the endpoint answering, so the client continues
+    with that winner. Any failure returns an error string instead of raising.
     """
     with TemporaryFile(mode="w+", encoding="utf-8") as stderr_file:
         try:
@@ -259,7 +276,7 @@ def _send(
     request that is still locked.
     """
     stream = sys.stdout if out is None else out
-    address = secretsd.socket_path() if path is None else path
+    address = secretsd.endpoint_path() if path is None else path
     try:
         response, error = _exchange(request, address)
     except ValueError as exc:
@@ -347,7 +364,7 @@ def status_main(*, path: PathLike[str] | None = None, out: TextIO | None = None)
     """Print the daemon's own unlock status.
 
     A daemon that cannot be reached or started exits 3 through :func:`_send`,
-    which names the socket path it tried and the error beside the pause line.
+    which names the endpoint path it tried and the error beside the pause line.
     """
     return _send(secretsd.Request(op="status"), path=path, out=out)
 
@@ -360,7 +377,7 @@ def daemon_main(
     clock: Callable[[], float] = monotonic,
 ) -> int:
     """Serve the value daemon until it locks and stops."""
-    address = secretsd.socket_path() if path is None else path
+    address = secretsd.endpoint_path() if path is None else path
     source = MAPPING_FILE if file is None else file
     sops_runner = _run_sops if runner is None else runner
     try:

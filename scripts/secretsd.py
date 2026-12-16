@@ -5,41 +5,55 @@ Value commands in :mod:`scripts.secrets` auto-start this process and replace a
 locked or expired one after it stops. It decrypts once with the caller's
 available sops identity, refreshes when the mapping changes, clears its values
 and exits after 600 seconds idle or 7200 seconds from start, and reaches
-agents over a private Unix socket. Agents never receive the identity or the
-whole file.
+agents over a private loopback endpoint file. Agents never receive the
+identity or the whole file.
 """
 
+import fcntl
 import os
 import re
-import socket as socket_module
 import socketserver
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from os import PathLike, fspath
 from pathlib import Path
+from secrets import token_hex
+from socket import AF_INET, SOCK_STREAM, socket
 from socketserver import BaseRequestHandler
-from stat import S_ISSOCK
+from stat import S_ISREG
 from subprocess import CalledProcessError
+from tempfile import mkstemp
 from threading import Event, Lock, Thread
 from types import TracebackType
 from typing import Literal, Protocol, Self, cast, override
 
-from pydantic import BaseModel, TypeAdapter, field_validator
+from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
 from .utils.secret_index import near_matches
 
 """Public symbols exported by this module."""
 __all__ = (
+    "Endpoint",
     "InvalidKey",
     "Request",
     "Response",
+    "endpoint_path",
     "require_key",
     "serve",
-    "socket_path",
 )
 
-"""Typeshed omits the POSIX-only constant on Windows; this daemon runs on POSIX."""
-_AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
+"""Repository root that holds the private daemon endpoint directory."""
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+
+"""Endpoint file published by the running daemon inside this checkout."""
+_ENDPOINT_PATH = _REPOSITORY_ROOT / ".cache" / "ledger" / "daemon.json"
+
+"""Loopback host the daemon binds and clients connect to."""
+_LOOPBACK = "127.0.0.1"
+
+"""Name of the startup lock file kept beside the endpoint file."""
+_LOCK_FILE_NAME = "daemon.lock"
 
 """Seconds a connection has to deliver its request line before it is closed."""
 _READ_TIMEOUT = 5.0
@@ -91,6 +105,13 @@ class Request(BaseModel):
         return require_key(value)
 
 
+class Endpoint(BaseModel):
+    """Loopback listener port and bearer token published in the endpoint file."""
+
+    port: int = Field(ge=1, le=65535)
+    token: str = Field(min_length=1)
+
+
 class Response(BaseModel):
     """One newline-terminated response from the daemon."""
 
@@ -99,11 +120,24 @@ class Response(BaseModel):
     error: str | None = None
 
 
-class _UnixServer(Protocol):
-    """Server surface used by :func:`serve` on POSIX platforms."""
+class _Envelope(BaseModel):
+    """Token-authenticated wire frame carrying one request."""
 
-    def __init__(self, server_address: str, handler: type[BaseRequestHandler]) -> None:
-        """Bind the server to a socket path."""
+    token: str
+    request: Request
+
+
+class _TcpServer(Protocol):
+    """Server surface used by :func:`serve` over loopback TCP."""
+
+    @property
+    def server_address(self) -> tuple[str, int]:
+        """Return the bound loopback address."""
+
+    def __init__(
+        self, server_address: tuple[str, int], handler: type[BaseRequestHandler]
+    ) -> None:
+        """Bind the server to a loopback address."""
 
     def __enter__(self) -> Self:
         """Enter the server's cleanup scope."""
@@ -124,9 +158,12 @@ class _UnixServer(Protocol):
     def shutdown(self) -> None:
         """Stop the serving loop from another thread."""
 
+    def server_close(self) -> None:
+        """Close the listening socket."""
 
-"""Typeshed omits the POSIX-only class on Windows; the runtime call is unchanged."""
-_UnixStreamServer = cast("type[_UnixServer]", vars(socketserver)["UnixStreamServer"])
+
+"""Cast the runtime TCP server class to the structural server protocol."""
+_TCPServer = cast("type[_TcpServer]", vars(socketserver)["TCPServer"])
 
 
 @dataclass
@@ -140,26 +177,77 @@ class _State:
     locked: bool = False
 
 
-def _fallback_socket_path() -> Path:
-    """Return the per-user cache socket path, used when no runtime directory is set."""
-    cache = os.environ.get("XDG_CACHE_HOME")
-    base = Path(cache) if cache else Path.home() / ".cache"
-    return base / "ledger" / "secrets.sock"
+def endpoint_path() -> Path:
+    """Return the repo-local endpoint file the daemon publishes and clients read."""
+    return _ENDPOINT_PATH
 
 
-def socket_path() -> Path:
-    """Return the socket path, preferring the owner's runtime directory.
+def _read_endpoint(path: Path) -> Endpoint | None:
+    """Parse the endpoint file, returning None when it is absent or corrupt."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (FileNotFoundError, ValueError):
+        return None
+    try:
+        return Endpoint.model_validate_json(text)
+    except ValueError:
+        return None
 
-    ``XDG_RUNTIME_DIR`` comes first because the OS creates that directory per
-    login and removes it afterwards. The cache directory is the fallback because
-    it is stable for one user and does not move with ``TMPDIR``, which rules out
-    a client inside a sandbox and a daemon outside it computing two paths; any
-    other mismatch between the two is printed by the client that cannot connect.
+
+def _refuse_non_regular(path: Path) -> None:
+    """Refuse an existing endpoint path that is not a regular file.
+
+    Raises:
+        OSError: When ``path`` exists and is not a regular file.
     """
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if runtime:
-        return Path(runtime) / "ledger-secrets.sock"
-    return _fallback_socket_path()
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return
+    if not S_ISREG(mode):
+        raise OSError(f"{path} exists and is not a regular file")
+
+
+def _endpoint_is_live(endpoint: Endpoint) -> bool:
+    """Return True when something accepts a TCP connection at the endpoint's port."""
+    with socket(AF_INET, SOCK_STREAM) as probe:
+        probe.settimeout(_PROBE_TIMEOUT)
+        try:
+            probe.connect((_LOOPBACK, endpoint.port))
+        except OSError:
+            return False
+    return True
+
+
+@contextmanager
+def _startup_lock(lock_file: Path) -> Iterator[None]:
+    """Hold an exclusive startup flock so one daemon claims the endpoint."""
+    flock = cast("Callable[[int, int], None]", vars(fcntl)["flock"])
+    lock_ex = cast(int, vars(fcntl)["LOCK_EX"])
+    lock_un = cast(int, vars(fcntl)["LOCK_UN"])
+    descriptor = os.open(lock_file, os.O_RDWR | os.O_CREAT, 0o600)
+    with os.fdopen(descriptor, "r+b") as handle:
+        flock(handle.fileno(), lock_ex)
+        try:
+            yield
+        finally:
+            flock(handle.fileno(), lock_un)
+
+
+def _write_endpoint(path: Path, endpoint: Endpoint) -> None:
+    """Write ``endpoint`` atomically to ``path`` with mode 0600."""
+    descriptor, temp_name = mkstemp(
+        dir=fspath(path.parent), prefix=f".{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(endpoint.model_dump_json() + "\n")
+        os.chmod(temp_name, 0o600)
+        os.replace(temp_name, fspath(path))
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(temp_name)
+        raise
 
 
 def _decrypt(runner: Callable[..., str], file: str) -> dict[str, str]:
@@ -270,36 +358,43 @@ def _dispatch(
     return Response(ok=True) if refusal is None else refusal
 
 
-def _daemon_is_serving(path: Path) -> bool:
-    """Return True when a daemon answers on ``path``, and False when nothing listens.
+def _claim_server(
+    endpoint_file: Path, handler: type[BaseRequestHandler]
+) -> tuple[_TcpServer, Endpoint]:
+    """Bind a loopback server and publish its endpoint under the startup lock.
 
     Raises:
-        OSError: When the probe fails for any reason other than a refused connection.
+        OSError: When another daemon answers at the recorded endpoint or the
+            endpoint path is not a regular file.
     """
-    with socket_module.socket(_AF_UNIX, socket_module.SOCK_STREAM) as probe:
-        probe.settimeout(_PROBE_TIMEOUT)
+    directory = endpoint_file.parent
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    directory.chmod(0o700)
+    with _startup_lock(directory / _LOCK_FILE_NAME):
+        _refuse_non_regular(endpoint_file)
+        existing = _read_endpoint(endpoint_file)
+        if existing is not None and _endpoint_is_live(existing):
+            raise OSError("another daemon is already running")
+        server = _TCPServer((_LOOPBACK, 0), handler)
         try:
-            probe.connect(fspath(path))
-        except ConnectionRefusedError:
-            return False
-    return True
+            endpoint = Endpoint(port=server.server_address[1], token=token_hex(32))
+            _write_endpoint(endpoint_file, endpoint)
+        except BaseException:
+            server.server_close()
+            raise
+        return server, endpoint
 
 
-def _remove_stale_socket(path: Path) -> None:
-    """Remove a dead daemon's socket, refusing to disturb a file or a live daemon.
-
-    Raises:
-        OSError: When ``path`` holds a non-socket entry or a running daemon's socket.
-    """
+def _remove_endpoint(endpoint_file: Path, endpoint: Endpoint) -> None:
+    """Remove the endpoint file only while it still names this daemon."""
     try:
-        mode = os.lstat(path).st_mode
-    except FileNotFoundError:
+        current = _read_endpoint(endpoint_file)
+    except OSError:
         return
-    if not S_ISSOCK(mode):
-        raise OSError(f"{path} exists and is not a socket")
-    if _daemon_is_serving(path):
-        raise OSError(f"{path} is in use by a running daemon")
-    path.unlink()
+    if current != endpoint:
+        return
+    with suppress(OSError):
+        endpoint_file.unlink()
 
 
 def serve(
@@ -313,28 +408,28 @@ def serve(
 ) -> None:
     """Decrypt once, then serve bounded reads and owner-mediated writes.
 
-    A missing socket directory is created only for the fallback path, and only
-    after the decrypt succeeds, so a broken ``XDG_RUNTIME_DIR`` still fails
-    loudly at bind and a start that refuses leaves no directory behind.
+    The endpoint directory is created only after the decrypt succeeds, so a
+    refused start leaves no directory behind. A live endpoint is refused under
+    the startup lock instead of being replaced.
     """
     file_name = fspath(file)
-    socket_file = Path(fspath(path))
+    endpoint_file = Path(fspath(path))
     started = clock()
+    values = _decrypt(runner, file_name)
+    mtime_ns = os.stat(file_name).st_mtime_ns
     state = _State(
-        values=_decrypt(runner, file_name),
-        mtime_ns=os.stat(file_name).st_mtime_ns,
+        values=values,
+        mtime_ns=mtime_ns,
         started=started,
         touched=started,
     )
-    if socket_file == _fallback_socket_path():
-        socket_file.parent.mkdir(parents=True, exist_ok=True)
-    _remove_stale_socket(socket_file)
 
     state_lock = Lock()
     stopping = Event()
     stop_lock = Lock()
     stop_requested = False
-    server: _UnixServer
+    server: _TcpServer
+    server_token = ""
 
     def request_shutdown() -> None:
         """Stop the server from a daemon thread so serve_forever never deadlocks."""
@@ -364,11 +459,11 @@ def serve(
             return
 
     class Handler(BaseRequestHandler):
-        """Read one JSON line and write one JSON line for each connection."""
+        """Read one JSON envelope line and write one JSON line per connection."""
 
         @override
         def handle(self) -> None:
-            """Validate the request, apply the timeout rules, and respond."""
+            """Validate the envelope, apply the timeout rules, and respond."""
             self.request.settimeout(_READ_TIMEOUT)
             stream = self.request.makefile("rb")
             try:
@@ -381,28 +476,32 @@ def serve(
                 return
             should_stop = False
             try:
-                request = Request.model_validate_json(line.decode("utf-8"))
+                envelope = _Envelope.model_validate_json(line.decode("utf-8"))
             except ValueError:
                 response = Response(ok=False, error="bad request")
             else:
-                now = clock()
-                with state_lock:
-                    if (
-                        state.locked
-                        or now - state.touched >= idle
-                        or now - state.started >= hard
-                    ):
-                        state.locked = True
-                        state.values.clear()
-                        response = Response(ok=False, error="locked")
-                        should_stop = True
-                    else:
-                        state.touched = now
-                        refusal = _refresh_if_stale(state, runner, file_name)
-                        if refusal is None:
-                            response = _dispatch(request, state, runner, file_name)
+                if envelope.token != server_token:
+                    response = Response(ok=False, error="unauthorized")
+                else:
+                    request = envelope.request
+                    now = clock()
+                    with state_lock:
+                        if (
+                            state.locked
+                            or now - state.touched >= idle
+                            or now - state.started >= hard
+                        ):
+                            state.locked = True
+                            state.values.clear()
+                            response = Response(ok=False, error="locked")
+                            should_stop = True
                         else:
-                            response = refusal
+                            state.touched = now
+                            refusal = _refresh_if_stale(state, runner, file_name)
+                            if refusal is None:
+                                response = _dispatch(request, state, runner, file_name)
+                            else:
+                                response = refusal
             try:
                 self.request.sendall(
                     (response.model_dump_json() + "\n").encode("utf-8")
@@ -413,12 +512,16 @@ def serve(
             if should_stop:
                 request_shutdown()
 
+    server, endpoint = _claim_server(endpoint_file, Handler)
+    server_token = endpoint.token
     watch = Thread(target=watch_expiry, daemon=True)
-    with _UnixStreamServer(fspath(socket_file), Handler) as server:
-        os.chmod(socket_file, 0o600)
-        watch.start()
-        try:
-            server.serve_forever()
-        finally:
-            stopping.set()
-            watch.join()
+    try:
+        with server:
+            watch.start()
+            try:
+                server.serve_forever()
+            finally:
+                stopping.set()
+                watch.join()
+    finally:
+        _remove_endpoint(endpoint_file, endpoint)
