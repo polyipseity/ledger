@@ -565,6 +565,53 @@ def test_malformed_daemon_response_is_an_error_line(
     assert captured.err.count("\n") == 1
 
 
+def test_a_malformed_endpoint_never_prints_its_token(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A damaged endpoint file exits 3 without echoing its token."""
+    leaked = "synthetic-token"
+
+    def fake_spawn(address: PathLike[str]) -> str | None:
+        """Leave the endpoint file malformed so the retry reads it again."""
+        del address
+        return None
+
+    with temp_endpoint() as path:
+        path.write_text(f'{{"token": "{leaked}", "port": 1', encoding="utf-8")
+        monkeypatch.setattr(secrets, "_spawn_daemon", fake_spawn)
+        assert secrets.get_main(FIRST_KEY, path=path) == 3
+        captured = capsys.readouterr()
+    assert captured.out.startswith(f"{secrets.PAUSE_LINE}\n")
+    assert captured.err == ""
+    assert leaked not in captured.out
+    assert leaked not in captured.err
+
+
+def test_a_silent_daemon_times_out_with_exit_three(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A daemon that accepts a request and never replies exits 3 after the timeout."""
+    monkeypatch.setattr(secrets, "_CLIENT_TIMEOUT", 0.05)
+
+    def still_answering(address: PathLike[str]) -> bool:
+        """Treat the silent listener as a daemon that has not stopped."""
+        del address
+        return False
+
+    with temp_endpoint() as path, socket(AF_INET, SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(4)
+        endpoint = secretsd.Endpoint(
+            port=listener.getsockname()[1], token=ENDPOINT_TOKEN
+        )
+        path.write_text(endpoint.model_dump_json(), encoding="utf-8")
+        monkeypatch.setattr(secrets, "_wait_until_stopped", still_answering)
+        assert secrets.get_main(FIRST_KEY, path=path) == 3
+        captured = capsys.readouterr()
+    _assert_unreachable(captured.out, path, "timed out")
+    assert captured.err == ""
+
+
 def test_spawn_failure_prints_pause_line_and_error_exit_three(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

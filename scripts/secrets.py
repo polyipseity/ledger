@@ -34,6 +34,8 @@ from tempfile import TemporaryFile
 from time import monotonic, sleep
 from typing import TextIO
 
+from pydantic import ValidationError
+
 from . import secretsd
 from .utils.secret_index import read_keys
 
@@ -64,6 +66,9 @@ PAUSE_LINE = (
     "pause and ask the owner to check the daemon identity, socket access, and "
     "state."
 )
+
+"""Seconds a client request may spend connecting, sending, or receiving."""
+_CLIENT_TIMEOUT = 30.0
 
 """Seconds a connection probe waits to connect."""
 _PROBE_TIMEOUT = 1.0
@@ -148,9 +153,16 @@ def _print_data(data: str | list[str] | None, *, out: TextIO) -> None:
 
 
 def _load_endpoint(address: PathLike[str]) -> secretsd.Endpoint:
-    """Read the daemon endpoint published at ``address``."""
+    """Read the daemon endpoint published at ``address``.
+
+    Raises:
+        OSError: When the endpoint file is not a valid endpoint.
+    """
     text = Path(address).read_text(encoding="utf-8")
-    return secretsd.Endpoint.model_validate_json(text)
+    try:
+        return secretsd.Endpoint.model_validate_json(text)
+    except ValidationError as exc:
+        raise OSError("endpoint file is not a valid endpoint") from exc
 
 
 def _frame(token: str, request: secretsd.Request) -> bytes:
@@ -173,6 +185,7 @@ def _exchange(
     try:
         endpoint = _load_endpoint(address)
         with socket(AF_INET, SOCK_STREAM) as client:
+            client.settimeout(_CLIENT_TIMEOUT)
             client.connect(("127.0.0.1", endpoint.port))
             client.sendall(_frame(endpoint.token, request))
             raw = b""
