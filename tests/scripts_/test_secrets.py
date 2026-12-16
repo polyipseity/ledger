@@ -98,7 +98,9 @@ class FakeDaemon:
         self.received = []
         self.sock = socket(AF_UNIX, SOCK_STREAM)
         self.sock.bind(fspath(path))
-        self.sock.listen(count)
+        self.sock.listen(
+            max(count, 16)
+        )  # probes and retried requests queue before accept
         self.thread = Thread(target=self._serve, daemon=True)
         self.thread.start()
 
@@ -106,7 +108,11 @@ class FakeDaemon:
         """Read one JSON line per connection and write one JSON line back."""
         served = 0
         while served < self.count:
-            connection, _ = self.sock.accept()
+            try:
+                connection, _ = self.sock.accept()
+            # macOS aborts a pending accept when a liveness probe closes first.
+            except ConnectionAbortedError:
+                continue
             with connection:
                 stream = connection.makefile("rb")
                 line = stream.readline()
@@ -506,12 +512,18 @@ def test_locked_response_exits_four_only_when_retried_request_is_locked(
                 spawner.close()
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [b"not a response\n", b"\xff\xfe\n"],
+    ids=["malformed-json", "invalid-utf8"],
+)
 def test_malformed_daemon_response_is_an_error_line(
+    payload: bytes,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A response that is not JSON exits 3 with one error line and no traceback."""
+    """A response that is not JSON or UTF-8 exits 3 with one error line and no traceback."""
     with short_socket_path() as path:
-        daemon = FakeDaemon(path, b"not a response\n")
+        daemon = FakeDaemon(path, payload)
         try:
             assert secrets.get_main(FIRST_KEY, path=path) == 3
             captured = capsys.readouterr()
@@ -519,6 +531,7 @@ def test_malformed_daemon_response_is_an_error_line(
             daemon.close()
     assert captured.out == ""
     assert captured.err.startswith("error: ")
+    assert "malformed response" in captured.err
     assert "Traceback" not in captured.err
     assert captured.err.count("\n") == 1
 
@@ -728,15 +741,11 @@ def test_auto_start_creates_and_uses_the_fallback_socket_directory(
             return clock_now[0]
 
         process = FakeProcess(None)
-        completed: list[bool] = []
+        codes: list[int] = []
 
         def serve() -> None:
             """Run the daemon command in a thread in place of the child process."""
-            try:
-                secrets.daemon_main(file=mapping, runner=runner, clock=clock)
-            finally:
-                process.code = 3
-            completed.append(True)
+            codes.append(secrets.daemon_main(file=mapping, runner=runner, clock=clock))
 
         thread = Thread(target=serve, daemon=True)
 
@@ -757,7 +766,7 @@ def test_auto_start_creates_and_uses_the_fallback_socket_directory(
             clock_now[0] = 601.0
             thread.join(timeout=5)
             assert not thread.is_alive(), "the auto-started daemon must exit on idle"
-            assert completed == [True], "the daemon thread must return cleanly"
+            assert codes == [0], "the daemon command must return zero"
         finally:
             if thread.is_alive():
                 clock_now[0] = 601.0

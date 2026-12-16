@@ -16,7 +16,7 @@ from socketserver import BaseRequestHandler
 from stat import S_IMODE
 from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory, gettempdir
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic, sleep
 from types import TracebackType
 from typing import Self, cast
@@ -990,6 +990,46 @@ def test_a_malformed_request_line_gets_an_error_response(
         assert status.ok is True, "the daemon must keep serving after a bad request"
     captured = capsys.readouterr()
     assert captured.err == "", "a bad request must not print a traceback"
+
+
+def test_a_client_disconnect_after_a_request_is_quiet(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A client that disconnects after its request is answered quietly."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    inner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    waiting = Event()
+    release = Event()
+    calls = 0
+
+    def clock() -> float:
+        """Pause the first request until the client has closed its connection."""
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            waiting.set()
+            release.wait(timeout=5.0)
+        return 0.0
+
+    monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 60.0)
+    with running_daemon(monkeypatch, file, inner, clock) as daemon:
+        client = socket(AF_UNIX, SOCK_STREAM)
+        try:
+            client.connect(fspath(daemon.path))
+            payload = secretsd.Request(op="status").model_dump_json() + "\n"
+            client.sendall(payload.encode("utf-8"))
+            assert waiting.wait(timeout=5.0), "the daemon must read the request"
+        finally:
+            client.close()
+            release.set()
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must keep serving after a disconnect"
+    captured = capsys.readouterr()
+    assert captured.err == "", "a disconnected client must not print a traceback"
 
 
 def test_a_silent_client_cannot_stall_the_daemon(

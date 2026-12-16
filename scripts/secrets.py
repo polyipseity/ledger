@@ -3,14 +3,18 @@
 
 Keys are readable without any identity because SOPS leaves YAML keys in
 plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
-call ``sops``. Value-dependent commands speak one JSON line at a time to the
-daemon in :mod:`scripts.secretsd`; they do not decrypt anything themselves.
+call ``sops``. Value-dependent commands (``get``, ``reverse``, ``reverse
+--near``, ``set``, ``unset``, and ``status``) speak one JSON line at a time to
+the daemon in :mod:`scripts.secretsd`; they do not decrypt anything themselves.
 When no daemon answers, or the daemon answers ``locked`` before it stops, a
 command waits for any old daemon to exit, spawns a replacement, and retries
-once. Exit 0 is success, 1 a daemon refusal, 2 a usage error, 3 an unavailable
-daemon or I/O failure, and 4 a retried request that is still locked. A failed
-start prints the pause line, the socket path, and the error; an unreadable
-mapping also exits 3 with the pause line.
+once. The replacement decrypts once with the caller's available identity and
+clears its values when the daemon's idle or hard window closes. Exit 0 is
+success, 1 a daemon refusal, 2 a usage error, 3 an unavailable daemon or I/O
+failure, and 4 a retried request that is still locked. A malformed response
+exits 3 with an `error:` line. A failed start prints the pause line, the
+socket path, and the error; an unreadable mapping also exits 3 with the pause
+line.
 """
 
 import re
@@ -347,7 +351,7 @@ def daemon_main(
     runner: Callable[..., str] | None = None,
     clock: Callable[[], float] = monotonic,
 ) -> int:
-    """Serve the owner-started daemon until it is stopped."""
+    """Serve the value daemon until it locks and stops."""
     address = secretsd.socket_path() if path is None else path
     source = MAPPING_FILE if file is None else file
     sops_runner = _run_sops if runner is None else runner
@@ -379,7 +383,7 @@ def parser() -> ArgumentParser:
     unset = subcommands.add_parser("unset", help="remove one key")
     unset.add_argument("key", help="exact UUID key")
     subcommands.add_parser("status", help="print the daemon's status")
-    subcommands.add_parser("daemon", help="owner-run: serve decrypted values")
+    subcommands.add_parser("daemon", help="serve decrypted values")
     return command_parser
 
 

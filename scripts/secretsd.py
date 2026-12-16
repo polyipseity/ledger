@@ -1,8 +1,12 @@
 #!/usr/bin/env python
 """Daemon that holds decrypted mapping values in memory for a bounded window.
 
-The owner starts this process with the decryption identity. Agents reach it
-over a private unix socket and never receive the identity or the whole file.
+Value commands in :mod:`scripts.secrets` auto-start this process and replace a
+locked or expired one after it stops. It decrypts once with the caller's
+available sops identity, refreshes when the mapping changes, clears its values
+and exits after 600 seconds idle or 7200 seconds from start, and reaches
+agents over a private Unix socket. Agents never receive the identity or the
+whole file.
 """
 
 import os
@@ -399,7 +403,13 @@ def serve(
                             response = _dispatch(request, state, runner, file_name)
                         else:
                             response = refusal
-            self.request.sendall((response.model_dump_json() + "\n").encode("utf-8"))
+            try:
+                self.request.sendall(
+                    (response.model_dump_json() + "\n").encode("utf-8")
+                )
+            # A client that disconnects after its request is not an error.
+            except OSError:
+                pass
             if should_stop:
                 request_shutdown()
 
