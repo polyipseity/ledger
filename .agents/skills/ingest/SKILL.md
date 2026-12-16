@@ -82,7 +82,7 @@ One to three claims are written here directly, one at a time, each settled befor
 
 ## Workspace
 
-The gitignored workspace holds what a run learns and cannot keep in a journal: each source's transcription, the open questions, and the run's status. [`../../instructions/workspace.instructions.md`](../../instructions/workspace.instructions.md) governs it, and a fact that has to survive a machine change never goes there.
+The gitignored workspace is where the run tracks whatever it needs between sources and between runs: transcriptions, open questions, and its own notes, in whatever layout it chooses. [`../../instructions/workspace.instructions.md`](../../instructions/workspace.instructions.md) governs it, and a fact that has to survive a machine change never goes there.
 
 ## Validation gate
 
