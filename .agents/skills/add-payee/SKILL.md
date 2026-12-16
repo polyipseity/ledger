@@ -38,10 +38,10 @@ This skill adds one `payee` declaration to a prelude file. What a journal's paye
 ## Worked example
 
 1. Open `preludes/self.journal` and find the payee block.
-2. Insert `payee Acme Coffee` between the two declarations it sorts between, in strict lexicographic order.
+2. Insert `payee Example Books` in byte-lexicographic order between the declarations it sorts between.
 3. Run `bun run check:journal`.
 
-`payee Example Books` goes between the two declarations it sorts between, and no line around it moves:
+The insertion leaves every neighbouring line in place:
 
 ```hledger
 payee Example Bakery
