@@ -42,12 +42,6 @@ FIRST_VALUE = "alpha-value-0001"
 """Synthetic value for the second key."""
 SECOND_VALUE = "bravo-value-0002"
 
-"""Exact pause line printed for unavailable values."""
-PAUSE_LINE = (
-    "Values are unavailable. Pause and wait for the owner to start "
-    "or restart scripts.secrets daemon."
-)
-
 """Typeshed omits the POSIX-only constant on Windows; these tests run on POSIX."""
 AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
 
@@ -233,6 +227,20 @@ class RecordingRunner:
         output.write_text("encrypted marker\n", encoding="utf-8")
         self.temp_text = Path(args[-1]).read_text(encoding="utf-8")
         return ""
+
+
+def test_pause_line_matches_automatic_start_and_owner_checks() -> None:
+    """The pause line reflects auto-start and names the checks left to the owner."""
+    line = secrets.PAUSE_LINE
+    lowered = line.lower()
+    assert line.startswith("Values are unavailable. ")
+    assert "automatic start" in lowered
+    assert "retry" in lowered
+    assert "pause" in lowered
+    assert "owner" in lowered
+    assert all(check in lowered for check in ("identity", "socket access", "state"))
+    assert "wait for the owner" not in lowered
+    assert "start or restart" not in lowered
 
 
 def test_list_main_prints_keys_without_ciphertext(

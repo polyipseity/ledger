@@ -12,9 +12,11 @@ once. The replacement decrypts once with the caller's available identity and
 clears its values when the daemon's idle or hard window closes. Exit 0 is
 success, 1 a daemon refusal, 2 a usage error, 3 an unavailable daemon or I/O
 failure, and 4 a retried request that is still locked. A malformed response
-exits 3 with an `error:` line. A failed start prints the pause line, the
-socket path, and the error; an unreadable mapping also exits 3 with the pause
-line.
+exits 3 with an `error:` line. When ``list`` or ``grep`` cannot read the
+mapping, it exits 3 with an `error:` line. A failed start or retry in a value
+command prints the pause line and the socket path with its error, exiting 3;
+a retry that is still locked prints the pause line and exits 4. ``daemon``
+prints the pause line and an `error:` line, exiting 3, when it cannot serve.
 """
 
 import re
@@ -56,8 +58,9 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 """Exact refusal printed when values are unavailable."""
 PAUSE_LINE = (
-    "Values are unavailable. Pause and wait for the owner to start "
-    "or restart scripts.secrets daemon."
+    "Values are unavailable. Automatic start and retry did not unlock them; "
+    "pause and ask the owner to check the daemon identity, socket access, and "
+    "state."
 )
 
 """Typeshed omits the POSIX-only constant on Windows; this command runs on POSIX."""
