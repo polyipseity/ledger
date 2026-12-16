@@ -42,7 +42,11 @@ One pytest case is skipped on purpose: `test_repository_boundary_chain_is_comple
 
 Journals name payees and accounts by UUID placeholder. Each placeholder resolves through [secrets/mappings.yml](secrets/README.md), a SOPS-encrypted file whose keys stay readable while its values do not. The owner creates it once and rotates its recipients through `.sops.yaml`.
 
-`bun run secrets list` and `bun run secrets grep <pattern>` read keys without any identity. Values come from the daemon the owner starts with `uv run --locked -m scripts.secrets daemon`; `bun run secrets get <key>`, `reverse`, `set`, `unset`, and `status` go through it. A missing ledger secrets socket exits 3; a locked or expired daemon exits 4. Both tell the agent to wait for the owner, and the exit 3 message also names the socket path it tried with the OS error. A confidential value never belongs in a journal, a document, or a commit.
+`bun run secrets list` and `bun run secrets grep <pattern>` read keys without any identity. The value commands are `bun run secrets get <key>`, `reverse`, `reverse --near`, `set`, `unset`, and `status`, and any of them auto-starts the daemon when none answers.
+
+The daemon decrypts once at start with the identity available to the calling process. It refreshes on a request when the ciphertext changes. After 600 seconds idle or 7200 seconds from start, it clears its values and exits. When a daemon is locked or expired, the next value command waits for it to stop, starts a replacement, and retries its request once.
+
+The socket path is `$XDG_RUNTIME_DIR/ledger-secrets.sock` when `XDG_RUNTIME_DIR` is set. Otherwise it falls back to `$XDG_CACHE_HOME/ledger/secrets.sock`, or `$HOME/.cache/ledger/secrets.sock` when `XDG_CACHE_HOME` is unset. Inside an srt sandbox, auto-start works only when the sandbox allows the daemon's decrypt path. The sandbox must also allow the socket bind and access to the socket directory. Exit codes stay as documented below: 0 success, 1 daemon refusal, 2 usage, 3 unavailable daemon or I/O failure, and 4 a retried request that is still locked. A confidential value never belongs in a journal, a document, or a commit.
 
 ## Editor setup
 
@@ -58,11 +62,13 @@ Prettier formats the code and data files, configured by `.prettierrc.mjs` and `.
 
 **`uv sync` did not finish.** It provisions the runtime dependencies and the dev group that `ruff`, `ty`, and `pytest` come from, so a partial sync fails the Python checks. Run `uv sync` by hand to see its error; `--locked` reproduces what CI installs from `uv.lock`.
 
-**`sops` is missing.** The owner needs it to create or rotate the mapping. Agents read keys with `bun run secrets` without calling `sops`, and value commands report a missing daemon instead of a missing binary.
+**`sops` is missing.** The owner needs it to create or rotate the mapping, and an auto-started daemon needs it to decrypt. Agents read keys with `bun run secrets list` and `grep` without calling `sops`. A value command that must start the daemon exits 3 with the pause line and an error naming `sops`.
 
-**`gpg` is locked.** The owner must unlock the keyring. Agents never import keys, unlock agents, or bypass the secrets daemon.
+**`gpg` is locked.** The owner must unlock the keyring. An auto-started daemon decrypts with the identity available to the calling process. A locked keyring fails that start, so the value command exits 3 with the pause line and the gpg error. Agents never import keys, unlock agents, or bypass the secrets daemon.
 
-**A secrets command exits 1, 2, 3, or 4.** Exit 1 means the command failed and printed an `error:` line; exit 2 means the command itself was wrong, such as a pattern that is not a regular expression; exit 3 means the daemon socket is missing or unusable, or the mapping cannot be read or parsed; exit 4 means the daemon is locked or expired. `bun run secrets status` reports the daemon state; only the owner can start it again with the decryption identity.
+**A value command fails inside an srt sandbox.** Auto-start needs the sandbox to allow the daemon's decrypt path. It must also allow the socket bind and access to the socket directory. When the srt sandbox denies the fallback bind under `$HOME/.cache/ledger` with `Operation not permitted`, the command exits 3 with that path and error; `secrets/README.md` covers the fallback rules.
+
+**A secrets command exits 1, 2, 3, or 4.** Exit 1 means the command failed and printed an `error:` line. Exit 2 means the command itself was wrong, such as a pattern that is not a regular expression. Exit 3 means the daemon could not be reached or started, answered with a malformed response, or the mapping cannot be read or parsed. Exit 4 means a retried request is still locked. A failed daemon start or a connection that fails after the retry exits 3 with the pause line, the socket path, and the error. `list` or `grep` on an unreadable mapping exits 3 with an `error:` line; a value command that cannot start its daemon prints the pause line and the daemon's error. Exit 4 prints the pause line. `bun run secrets status` reports the daemon state and can trigger auto-start or replacement itself.
 
 **A task cannot find `bun`, `uv`, or `sops`.** Every task reads `PATH`. `command -v bun uv sops` names the ones your shell resolves.
 
