@@ -29,7 +29,7 @@ ingest-statement           90
 ingest-tags                80
 ingest-transfer            90
 ingest-transport           90
-migrate                    130
+migrate                    140
 ```
 
 **The skeleton.** An `ingest-*` aspect runs When to use, Rules, Procedure, Worked example, and Stop and ask, in that order; `ingest`, `fix-journals`, and `migrate` take sections shaped by the task they do; and `add-payee` puts Stop and ask before its Worked example.
