@@ -76,6 +76,8 @@ A document whose class no row names is not written from improvisation. Take the 
 
 The shape decides, not the file type. A PDF invoice and a photographed invoice are one class, and a statement page and a statement export are one class.
 
+Once the owner names the class, record the answer in the same change that writes the entry: a new class adds a row to the routing table and a rule or worked example in the aspect that owns it, and a class that already matches an aspect gains the missing rule there. The question is asked once per class, and an answer that stays only in the workspace comes back the next time the class appears.
+
 ## Batching and delegation
 
 One to three claims are written here directly, one at a time, each settled before the next is read. Four or more are one `ledger-entry-writer` child per claim: each returns a formatted block plus its status, and this session merges the blocks, sorts them into the target journal's chronological order, and runs the single validation pass below. In this mode a child never edits a journal, because the merge and the ordering are what the batch has to get right once.
@@ -97,7 +99,7 @@ Every run closes with a table of its source rows — action, date, payee, amount
 
 ## Learn as you go
 
-A merchant, an alias, an identifier shape, or an item translation that the sources have not carried before is settled in the same change that writes the entry: `./payee_mappings.yml` and `./id_mappings.yml` are `../ingest-payee/SKILL.md`'s, `./food_translations.yml` is `../ingest-food/SKILL.md`'s, and a rule that only one class of transaction needs goes into that aspect's Rules section. Never add a lessons file, and never record in prose a rule that a test could assert. An unmatched payee stops the entry until the owner names its target; the alias joins `./payee_mappings.yml` in that same change and the entry proceeds only afterwards.
+A merchant, an alias, an identifier shape, or an item translation that the sources have not carried before is settled in the same change that writes the entry: `./payee_mappings.yml` and `./id_mappings.yml` are `../ingest-payee/SKILL.md`'s, `./food_translations.yml` is `../ingest-food/SKILL.md`'s, and a rule that only one class of transaction needs goes into that aspect's Rules section. Never add a lessons file, and never record in prose a rule that a test could assert. An unmatched payee stops the entry until the owner names its target; the alias joins `./payee_mappings.yml` in that same change and the entry proceeds only afterwards. An unfamiliar document class, a field shape, or a rule the owner states is recorded in the owning aspect, the routing table, or the data file it governs, in the change that applies it. Nothing learned about a source class is left in the workspace alone.
 
 ## Data files
 
