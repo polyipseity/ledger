@@ -18,7 +18,7 @@ from tempfile import TemporaryDirectory
 from threading import Barrier, Event, Thread
 from time import monotonic, sleep
 from types import TracebackType
-from typing import Self
+from typing import Literal, Self
 
 import pytest
 from pydantic import ValidationError
@@ -342,22 +342,20 @@ def test_a_read_before_the_idle_limit_succeeds(
 
 
 @pytest.mark.parametrize(
-    "expired",
+    ("op", "key", "value"),
     [
-        pytest.param(secretsd.Request(op="get", key=FIRST_KEY), id="get"),
-        pytest.param(secretsd.Request(op="reverse", value=FIRST_VALUE), id="reverse"),
-        pytest.param(
-            secretsd.Request(op="reverse_near", value="alpha-val"), id="reverse-near"
-        ),
-        pytest.param(
-            secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE), id="set"
-        ),
-        pytest.param(secretsd.Request(op="unset", key=FIRST_KEY), id="unset"),
-        pytest.param(secretsd.Request(op="status"), id="status"),
+        pytest.param("get", FIRST_KEY, None, id="get"),
+        pytest.param("reverse", None, FIRST_VALUE, id="reverse"),
+        pytest.param("reverse_near", None, "alpha-val", id="reverse-near"),
+        pytest.param("set", FIRST_KEY, NEW_VALUE, id="set"),
+        pytest.param("unset", FIRST_KEY, None, id="unset"),
+        pytest.param("status", None, None, id="status"),
     ],
 )
 def test_an_expired_request_answers_locked_and_then_exits(
-    expired: secretsd.Request,
+    op: Literal["get", "reverse", "reverse_near", "set", "unset", "status"],
+    key: str | None,
+    value: str | None,
     tmp_path: PathLike[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -372,7 +370,7 @@ def test_an_expired_request_answers_locked_and_then_exits(
 
     with running_daemon(monkeypatch, file, runner, clock) as daemon:
         clock.now = 600.0
-        response = daemon.request(expired)
+        response = daemon.request(secretsd.Request(op=op, key=key, value=value))
         assert response.ok is False, "expired operation must not succeed"
         assert response.error == "locked", "expired operation must report locked"
         assert response.data is None, "expired operation must return no data"
@@ -745,6 +743,19 @@ def test_endpoint_path_is_repo_local() -> None:
     path = secretsd.endpoint_path()
     assert path == repository / ".cache" / "ledger" / "daemon.json"
     assert path.is_relative_to(repository)
+
+
+def test_endpoint_path_ignores_environment_directories(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """HOME, TMPDIR, and XDG directories never move the repo-local endpoint."""
+    for variable in ("HOME", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_CACHE_HOME"):
+        monkeypatch.setenv(variable, fspath(Path(tmp_path) / variable.lower()))
+    repository = Path(__file__).resolve().parents[2]
+    path = secretsd.endpoint_path()
+    assert path == repository / ".cache" / "ledger" / "daemon.json", (
+        "environment directories must not move the repo-local endpoint"
+    )
 
 
 @pytest.mark.parametrize(

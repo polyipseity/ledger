@@ -18,7 +18,7 @@ from subprocess import PIPE, CalledProcessError, TimeoutExpired
 from tempfile import TemporaryDirectory
 from threading import Barrier, Lock, Thread
 from time import monotonic
-from typing import cast
+from typing import cast, override
 
 import pytest
 
@@ -110,15 +110,16 @@ class FakeDaemon:
         count: int = 1,
         *,
         stop_after: bool = False,
+        listener: socket | None = None,
     ) -> None:
-        """Bind a loopback listener, publish its endpoint, and start serving."""
+        """Bind ``listener`` or a fresh loopback listener and start serving."""
         self.path = path
         self.response = response
         self.count = count
         self.stop_after = stop_after
         self.token = ENDPOINT_TOKEN
         self.received = []
-        self.sock = socket(AF_INET, SOCK_STREAM)
+        self.sock = listener if listener is not None else socket(AF_INET, SOCK_STREAM)
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(
             max(count, 16)
@@ -161,6 +162,25 @@ class FakeDaemon:
         self.thread.join(timeout=5)
         if self.thread.is_alive():
             raise AssertionError("fake daemon did not stop")
+
+
+class AbortingListener(socket):
+    """TCP listener whose first accept aborts like a closed liveness probe."""
+
+    aborts_remaining: int
+
+    def __init__(self) -> None:
+        """Create an unbound loopback listener armed for one abort."""
+        super().__init__(AF_INET, SOCK_STREAM)
+        self.aborts_remaining = 1
+
+    @override
+    def accept(self) -> tuple[socket, tuple[str, int]]:
+        """Raise ``ConnectionAbortedError`` once, then accept a connection."""
+        if self.aborts_remaining > 0:
+            self.aborts_remaining -= 1
+            raise ConnectionAbortedError
+        return super().accept()
 
 
 @contextmanager
@@ -596,6 +616,28 @@ def test_locked_response_exits_four_only_when_retried_request_is_locked(
             finally:
                 old.close()
                 spawner.close()
+
+
+def test_fake_daemon_retries_after_an_aborted_accept(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A liveness-probe abort retries accept instead of ending the fake daemon."""
+    monkeypatch.setattr(secrets, "_CLIENT_TIMEOUT", 0.2)
+    monkeypatch.setattr(secrets, "_SHUTDOWN_TIMEOUT", 0.05)
+    response = secretsd.Response(ok=True, data=FIRST_VALUE)
+    listener = AbortingListener()
+    with temp_endpoint() as path:
+        monkeypatch.setattr(secretsd, "endpoint_path", lambda: path)
+        daemon = FakeDaemon(path, response, listener=listener)
+        try:
+            assert secrets.get_main(FIRST_KEY) == 0
+            captured = capsys.readouterr()
+            assert captured.out == f"{FIRST_VALUE}\n"
+            assert captured.err == ""
+            assert listener.aborts_remaining == 0, "the fake daemon must hit the abort"
+            assert daemon.received == [_wire("get", FIRST_KEY, None)]
+        finally:
+            daemon.close()
 
 
 def test_exchange_returns_the_daemon_response() -> None:
