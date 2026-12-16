@@ -15,7 +15,7 @@ from socketserver import BaseRequestHandler
 from stat import S_IMODE
 from subprocess import CalledProcessError, run
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import Barrier, Event, Thread
 from time import monotonic, sleep
 from types import TracebackType
 from typing import Self
@@ -54,6 +54,36 @@ def _envelope(token: str, request: secretsd.Request) -> bytes:
         separators=(",", ":"),
     )
     return (frame + "\n").encode("utf-8")
+
+
+def _connect(port: int) -> socket:
+    """Open a fresh loopback connection, retrying while the daemon accepts."""
+    for _ in range(200):
+        client = socket(AF_INET, SOCK_STREAM)
+        client.settimeout(5)
+        try:
+            client.connect(("127.0.0.1", port))
+            return client
+        except ConnectionRefusedError:
+            client.close()
+            sleep(0.005)
+    raise AssertionError("daemon did not accept a connection")
+
+
+def _exchange(port: int, payload: bytes) -> secretsd.Response:
+    """Send one raw request line to ``port`` and parse one response line."""
+    client = _connect(port)
+    try:
+        client.sendall(payload)
+        raw = b""
+        while not raw.endswith(b"\n"):
+            chunk = client.recv(4096)
+            if not chunk:
+                raise AssertionError("daemon closed the connection")
+            raw += chunk
+    finally:
+        client.close()
+    return secretsd.Response.model_validate_json(raw.decode("utf-8"))
 
 
 class Clock:
@@ -225,33 +255,9 @@ class DaemonHarness:
         self.server = servers[0]
         self.endpoint = endpoint
 
-    def _connect(self) -> socket:
-        """Open a fresh connection and retry while the server starts."""
-        for _ in range(200):
-            client = socket(AF_INET, SOCK_STREAM)
-            client.settimeout(5)
-            try:
-                client.connect(("127.0.0.1", self.endpoint.port))
-                return client
-            except ConnectionRefusedError:
-                client.close()
-                sleep(0.005)
-        raise AssertionError("daemon did not accept a connection")
-
     def exchange(self, payload: bytes) -> secretsd.Response:
         """Send one raw request line and parse one response line."""
-        client = self._connect()
-        try:
-            client.sendall(payload)
-            raw = b""
-            while not raw.endswith(b"\n"):
-                chunk = client.recv(4096)
-                if not chunk:
-                    raise AssertionError("daemon closed the connection")
-                raw += chunk
-        finally:
-            client.close()
-        return secretsd.Response.model_validate_json(raw.decode("utf-8"))
+        return _exchange(self.endpoint.port, payload)
 
     def request(self, request: secretsd.Request) -> secretsd.Response:
         """Send one token-enveloped request line and parse one response line."""
@@ -285,6 +291,33 @@ def running_daemon(
             yield harness
         finally:
             harness.close()
+
+
+@pytest.mark.parametrize(
+    ("started", "touched", "locked", "now", "expected"),
+    [
+        pytest.param(0.0, 0.0, False, 599.0, False, id="fresh"),
+        pytest.param(0.0, 0.0, False, 600.0, True, id="idle"),
+        pytest.param(0.0, 7199.0, False, 7200.0, True, id="hard"),
+        pytest.param(0.0, 0.0, True, 1.0, True, id="locked"),
+    ],
+)
+def test_expired_covers_the_idle_window_the_hard_window_and_a_locked_state(
+    started: float,
+    touched: float,
+    locked: bool,
+    now: float,
+    expected: bool,
+) -> None:
+    """The expiry predicate reports fresh, idle, hard, and locked states."""
+    state = secretsd._State(
+        values={},
+        mtime_ns=BASE_MTIME,
+        started=started,
+        touched=touched,
+        locked=locked,
+    )
+    assert secretsd._expired(state, now, 600.0, 7200.0) is expected
 
 
 def test_a_read_before_the_idle_limit_succeeds(
@@ -961,10 +994,13 @@ def test_clean_shutdown_removes_its_endpoint(
     assert not path.exists(), "clean shutdown must remove its own endpoint"
 
 
+@pytest.mark.parametrize("changed", ["token", "port"])
 def test_shutdown_keeps_a_replacement_daemons_endpoint(
-    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+    changed: str,
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A shutdown never unlinks an endpoint that a replacement wrote."""
+    """A shutdown never unlinks an endpoint that differs in port or token."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
@@ -973,9 +1009,13 @@ def test_shutdown_keeps_a_replacement_daemons_endpoint(
     path = Path(tmp_path) / "daemon.json"
 
     daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
-    replacement = secretsd.Endpoint(
-        port=daemon.endpoint.port, token="replacement-token"
-    )
+    if changed == "token":
+        replacement = secretsd.Endpoint(
+            port=daemon.endpoint.port, token="replacement-token"
+        )
+    else:
+        other_port = 1 if daemon.endpoint.port != 1 else 2
+        replacement = secretsd.Endpoint(port=other_port, token=daemon.endpoint.token)
     try:
         path.write_text(replacement.model_dump_json(), encoding="utf-8")
     finally:
@@ -1079,6 +1119,77 @@ def test_a_second_daemon_refuses_a_running_endpoint(
         assert str(refusals[0]) == "another daemon is already running"
         status = daemon.request(secretsd.Request(op="status"))
         assert status.ok is True, "the running daemon must keep serving"
+
+
+def test_two_simultaneous_daemons_leave_one_live_endpoint(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A startup race leaves one live endpoint and a loser that refuses intact."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    path = Path(tmp_path) / "daemon.json"
+    barrier = Barrier(2)
+    outcomes: list[str] = []
+
+    def runner(args: list[str], input: str | None = None) -> str:
+        """Hold both startups until each has decrypted, then serve the mapping."""
+        del args, input
+        barrier.wait(timeout=5.0)
+        return dumps({FIRST_KEY: FIRST_VALUE})
+
+    def start() -> None:
+        """Run one daemon to completion, recording whether it served or refused."""
+        try:
+            secretsd.serve(
+                path=path,
+                file=file,
+                runner=runner,
+                clock=clock,
+                idle=1.0,
+                hard=60.0,
+            )
+        except OSError as exc:
+            outcomes.append(str(exc))
+        else:
+            outcomes.append("served")
+
+    monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 0.01)
+    threads = [Thread(target=start, daemon=True) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    try:
+        deadline = monotonic() + 5.0
+        while monotonic() < deadline and not outcomes:
+            sleep(0.005)
+        assert outcomes == ["another daemon is already running"], (
+            "the losing daemon must refuse while the winner keeps serving"
+        )
+        assert path.is_file(), "the loser must not remove the winner's endpoint"
+        endpoint = secretsd.Endpoint.model_validate_json(
+            path.read_text(encoding="utf-8")
+        )
+        status = _exchange(
+            endpoint.port, _envelope(endpoint.token, secretsd.Request(op="status"))
+        )
+        assert status.ok is True, "the published endpoint must belong to the winner"
+        assert status.data == "unlocked", "the winner must serve its own token"
+    finally:
+        clock.now = 2.0
+        for thread in threads:
+            thread.join(timeout=5.0)
+    assert not any(thread.is_alive() for thread in threads), (
+        "the winner must stop once its window closes"
+    )
+    assert sorted(outcomes) == [
+        "another daemon is already running",
+        "served",
+    ], "exactly one daemon must serve and one must refuse"
+    assert not path.exists(), "clean shutdown must remove the endpoint"
+    assert capsys.readouterr().err == "", "the startup race must not print a traceback"
 
 
 def test_a_connect_and_close_leaves_no_traceback(

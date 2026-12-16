@@ -180,6 +180,11 @@ class _State:
     locked: bool = False
 
 
+def _expired(state: _State, now: float, idle: float, hard: float) -> bool:
+    """Report whether the state is locked or an idle or hard window has closed."""
+    return state.locked or now - state.touched >= idle or now - state.started >= hard
+
+
 def endpoint_path() -> Path:
     """Return the repo-local endpoint file the daemon publishes and clients read."""
     return _ENDPOINT_PATH
@@ -448,36 +453,7 @@ def serve(
     state_lock = Lock()
     stopping = Event()
     stop_lock = Lock()
-    stop_requested = False
-    server: _TcpServer
     server_token = ""
-
-    def request_shutdown() -> None:
-        """Stop the server from a daemon thread so serve_forever never deadlocks."""
-        nonlocal stop_requested
-        stopping.set()
-        with stop_lock:
-            if stop_requested:
-                return
-            stop_requested = True
-        Thread(target=server.shutdown, daemon=True).start()
-
-    def watch_expiry() -> None:
-        """Clear the values and stop the server once an idle or hard window closes."""
-        while not stopping.wait(_EXPIRY_INTERVAL):
-            now = clock()
-            with state_lock:
-                expired = (
-                    state.locked
-                    or now - state.touched >= idle
-                    or now - state.started >= hard
-                )
-                if not expired:
-                    continue
-                state.locked = True
-                state.values.clear()
-            request_shutdown()
-            return
 
     class Handler(BaseRequestHandler):
         """Read one JSON envelope line and write one JSON line per connection."""
@@ -507,11 +483,7 @@ def serve(
                     request = envelope.request
                     now = clock()
                     with state_lock:
-                        if (
-                            state.locked
-                            or now - state.touched >= idle
-                            or now - state.started >= hard
-                        ):
+                        if _expired(state, now, idle, hard):
                             state.locked = True
                             state.values.clear()
                             response = Response(ok=False, error="locked")
@@ -523,11 +495,11 @@ def serve(
                                 response = _dispatch(request, state, runner, file_name)
                             else:
                                 response = refusal
+            # A client that disconnects after its request is not an error.
             try:
                 self.request.sendall(
                     (response.model_dump_json() + "\n").encode("utf-8")
                 )
-            # A client that disconnects after its request is not an error.
             except OSError:
                 pass
             if should_stop:
@@ -535,16 +507,38 @@ def serve(
 
     server, endpoint = _claim_server(endpoint_file, Handler)
     server_token = endpoint.token
-    watch = Thread(target=watch_expiry, daemon=True)
     try:
         with server:
             if os.environ.get(_DETACHED_ENV) == "1":
                 _detach_stderr()
+
+            def request_shutdown() -> None:
+                """Stop the server from a daemon thread so serve_forever never deadlocks."""
+                with stop_lock:
+                    if stopping.is_set():
+                        return
+                    stopping.set()
+                Thread(target=server.shutdown, daemon=True).start()
+
+            def watch_expiry() -> None:
+                """Clear the values and stop the server once an idle or hard window closes."""
+                while not stopping.wait(_EXPIRY_INTERVAL):
+                    now = clock()
+                    with state_lock:
+                        if not _expired(state, now, idle, hard):
+                            continue
+                        state.locked = True
+                        state.values.clear()
+                    request_shutdown()
+                    return
+
+            watch = Thread(target=watch_expiry, daemon=True)
             watch.start()
             try:
                 server.serve_forever()
             finally:
-                stopping.set()
+                with stop_lock:
+                    stopping.set()
                 watch.join()
     finally:
         _remove_endpoint(endpoint_file, endpoint)
