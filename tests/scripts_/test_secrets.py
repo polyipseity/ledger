@@ -303,7 +303,7 @@ def test_pause_line_matches_automatic_start_and_owner_checks() -> None:
     assert "retry" in lowered
     assert "pause" in lowered
     assert "owner" in lowered
-    assert all(check in lowered for check in ("identity", "socket access", "state"))
+    assert all(check in lowered for check in ("identity", "endpoint access", "state"))
     assert "wait for the owner" not in lowered
     assert "start or restart" not in lowered
 

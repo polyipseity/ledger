@@ -63,8 +63,8 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 """Exact refusal printed when values are unavailable."""
 PAUSE_LINE = (
     "Values are unavailable. Automatic start and retry did not unlock them; "
-    "pause and ask the owner to check the daemon identity, socket access, and "
-    "state."
+    "pause and ask the owner to check the daemon identity, endpoint access, "
+    "and state."
 )
 
 """Seconds a client request may spend connecting, sending, or receiving."""
