@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from json import dumps
-from os import PathLike, fspath, utime
+from os import PathLike, environ, fspath, utime
 from pathlib import Path
 from socket import AF_INET, SOCK_STREAM, socket
 from socketserver import BaseRequestHandler
@@ -749,12 +749,31 @@ def test_endpoint_path_ignores_environment_directories(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """HOME, TMPDIR, and XDG directories never move the repo-local endpoint."""
-    for variable in ("HOME", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_CACHE_HOME"):
-        monkeypatch.setenv(variable, fspath(Path(tmp_path) / variable.lower()))
     repository = Path(__file__).resolve().parents[2]
-    path = secretsd.endpoint_path()
-    assert path == repository / ".cache" / "ledger" / "daemon.json", (
+    expected = repository / ".cache" / "ledger" / "daemon.json"
+    environment = {
+        variable: fspath(Path(tmp_path) / variable.lower())
+        for variable in ("HOME", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_CACHE_HOME")
+    }
+    for variable, value in environment.items():
+        monkeypatch.setenv(variable, value)
+    assert secretsd.endpoint_path() == expected, (
         "environment directories must not move the repo-local endpoint"
+    )
+    completed = run(
+        [
+            sys.executable,
+            "-c",
+            "from scripts import secretsd; print(secretsd.endpoint_path())",
+        ],
+        cwd=fspath(repository),
+        env={**environ, **environment},
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr.decode("utf-8", "replace")
+    assert completed.stdout.decode("utf-8").strip() == fspath(expected), (
+        "a fresh interpreter must resolve the same repo-local endpoint"
     )
 
 
