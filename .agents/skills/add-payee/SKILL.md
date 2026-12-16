@@ -25,7 +25,7 @@ This skill adds one `payee` declaration to a prelude file. What a journal's paye
 ## Procedure
 
 1. Read the block and find the name's neighbours: `rg -n '^payee ' preludes/self.journal`, or the alternatives prelude when the entry lands there.
-2. Insert `payee <name>` between them, touching no other line; `./examples.md` shows the same insertion for a simple name.
+2. Insert `payee <name>` between them, touching no other line; `## Worked example` shows the same insertion for a simple name.
 3. Run `bun run check:journal`: a compound over the whole ledger that takes no file argument, and the only automated check a prelude edit gets — it fails on a payee no prelude declares, though not on one merely out of order. The formatter covers the monthly journals alone, so it cannot rewrite a prelude and is not run for one.
 4. Confirm the line is there exactly once, in place: `rg -n '^payee <name>$' preludes/self.journal`.
 
@@ -36,6 +36,10 @@ This skill adds one `payee` declaration to a prelude file. What a journal's paye
 - The merchant already resolves through `../ingest/payee_mappings.yml` to a declared payee, so what is missing is the alias rather than the declaration.
 
 ## Worked example
+
+1. Open `preludes/self.journal` and find the payee block.
+2. Insert `payee Acme Coffee` between the two declarations it sorts between, in strict lexicographic order.
+3. Run `bun run check:journal`.
 
 `payee Example Books` goes between the two declarations it sorts between, and no line around it moves:
 
