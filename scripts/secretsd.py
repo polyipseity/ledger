@@ -16,6 +16,7 @@ from pathlib import Path
 from socketserver import BaseRequestHandler
 from stat import S_ISSOCK
 from subprocess import CalledProcessError
+from threading import Event, Lock, Thread
 from types import TracebackType
 from typing import Literal, Protocol, Self, cast, override
 
@@ -41,6 +42,9 @@ _READ_TIMEOUT = 5.0
 
 """Seconds a startup probe waits to learn whether another daemon answers."""
 _PROBE_TIMEOUT = 1.0
+
+"""Seconds between proactive checks for the idle and hard windows."""
+_EXPIRY_INTERVAL = 1.0
 
 """The only key shape a request may carry, because sops reads it as a path."""
 _UUID_PATTERN = re.compile(
@@ -322,6 +326,39 @@ def serve(
         socket_file.parent.mkdir(parents=True, exist_ok=True)
     _remove_stale_socket(socket_file)
 
+    state_lock = Lock()
+    stopping = Event()
+    stop_lock = Lock()
+    stop_requested = False
+    server: _UnixServer
+
+    def request_shutdown() -> None:
+        """Stop the server from a daemon thread so serve_forever never deadlocks."""
+        nonlocal stop_requested
+        stopping.set()
+        with stop_lock:
+            if stop_requested:
+                return
+            stop_requested = True
+        Thread(target=server.shutdown, daemon=True).start()
+
+    def watch_expiry() -> None:
+        """Clear the values and stop the server once an idle or hard window closes."""
+        while not stopping.wait(_EXPIRY_INTERVAL):
+            now = clock()
+            with state_lock:
+                expired = (
+                    state.locked
+                    or now - state.touched >= idle
+                    or now - state.started >= hard
+                )
+                if not expired:
+                    continue
+                state.locked = True
+                state.values.clear()
+            request_shutdown()
+            return
+
     class Handler(BaseRequestHandler):
         """Read one JSON line and write one JSON line for each connection."""
 
@@ -338,29 +375,40 @@ def serve(
                 stream.close()
             if not line:
                 return
+            should_stop = False
             try:
                 request = Request.model_validate_json(line.decode("utf-8"))
             except ValueError:
                 response = Response(ok=False, error="bad request")
             else:
                 now = clock()
-                if (
-                    state.locked
-                    or now - state.touched >= idle
-                    or now - state.started >= hard
-                ):
-                    state.locked = True
-                    state.values.clear()
-                    response = Response(ok=False, error="locked")
-                else:
-                    state.touched = now
-                    refusal = _refresh_if_stale(state, runner, file_name)
-                    if refusal is None:
-                        response = _dispatch(request, state, runner, file_name)
+                with state_lock:
+                    if (
+                        state.locked
+                        or now - state.touched >= idle
+                        or now - state.started >= hard
+                    ):
+                        state.locked = True
+                        state.values.clear()
+                        response = Response(ok=False, error="locked")
+                        should_stop = True
                     else:
-                        response = refusal
+                        state.touched = now
+                        refusal = _refresh_if_stale(state, runner, file_name)
+                        if refusal is None:
+                            response = _dispatch(request, state, runner, file_name)
+                        else:
+                            response = refusal
             self.request.sendall((response.model_dump_json() + "\n").encode("utf-8"))
+            if should_stop:
+                request_shutdown()
 
+    watch = Thread(target=watch_expiry, daemon=True)
     with _UnixStreamServer(fspath(socket_file), Handler) as server:
         os.chmod(socket_file, 0o600)
-        server.serve_forever()
+        watch.start()
+        try:
+            server.serve_forever()
+        finally:
+            stopping.set()
+            watch.join()

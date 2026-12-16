@@ -260,10 +260,10 @@ def running_daemon(
             harness.close()
 
 
-def test_get_succeeds_until_idle_boundary_then_all_ops_are_locked(
+def test_a_read_before_the_idle_limit_succeeds(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One second before the idle limit a read works; at the limit every op refuses."""
+    """One second before the idle limit a read works."""
     file = Path(tmp_path) / "mappings.yml"
     file.write_text("placeholder")
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
@@ -280,23 +280,87 @@ def test_get_succeeds_until_idle_boundary_then_all_ops_are_locked(
         assert before.ok is True, "read just before idle limit should succeed"
         assert before.data == FIRST_VALUE, "read should return the exact value"
 
-    clock.now = 0.0
+
+@pytest.mark.parametrize(
+    "expired",
+    [
+        pytest.param(secretsd.Request(op="get", key=FIRST_KEY), id="get"),
+        pytest.param(secretsd.Request(op="reverse", value=FIRST_VALUE), id="reverse"),
+        pytest.param(
+            secretsd.Request(op="reverse_near", value="alpha-val"), id="reverse-near"
+        ),
+        pytest.param(
+            secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE), id="set"
+        ),
+        pytest.param(secretsd.Request(op="unset", key=FIRST_KEY), id="unset"),
+        pytest.param(secretsd.Request(op="status"), id="status"),
+    ],
+)
+def test_an_expired_request_answers_locked_and_then_exits(
+    expired: secretsd.Request,
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At the idle limit an operation refuses with no data, then the daemon stops."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    # Keep the periodic watcher out of the way so the request itself drives expiry.
+    monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 60.0)
+
     with running_daemon(monkeypatch, file, runner, clock) as daemon:
         clock.now = 600.0
-        requests = (
-            secretsd.Request(op="get", key=FIRST_KEY),
-            secretsd.Request(op="reverse", value=FIRST_VALUE),
-            secretsd.Request(op="reverse_near", value="alpha-val"),
-            secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE),
-            secretsd.Request(op="unset", key=FIRST_KEY),
-            secretsd.Request(op="status"),
-        )
-        for expired in requests:
-            response = daemon.request(expired)
-            assert response.ok is False, "expired operation must not succeed"
-            assert response.error == "locked", "expired operation must report locked"
-            assert response.data is None, "expired operation must return no data"
+        response = daemon.request(expired)
+        assert response.ok is False, "expired operation must not succeed"
+        assert response.error == "locked", "expired operation must report locked"
+        assert response.data is None, "expired operation must return no data"
+        daemon.thread.join(timeout=5)
+        assert not daemon.thread.is_alive(), "a locked daemon must stop after answering"
         assert daemon.path.is_socket(), "expiry must not remove the socket file"
+
+
+@pytest.mark.parametrize(
+    ("idle", "hard", "expires_at"),
+    [
+        pytest.param(1.0, 60.0, 1.0, id="idle"),
+        pytest.param(600.0, 2.0, 2.0, id="hard"),
+    ],
+)
+def test_an_expired_daemon_exits_without_a_request(
+    idle: float,
+    hard: float,
+    expires_at: float,
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A daemon whose window closes stops on its own, leaving only a stale socket."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 0.01)
+
+    with running_daemon(
+        monkeypatch, file, runner, clock, idle=idle, hard=hard
+    ) as daemon:
+        clock.now = expires_at
+        daemon.thread.join(timeout=5)
+        assert not daemon.thread.is_alive(), (
+            "an expired daemon must stop without waiting for a request"
+        )
+        assert daemon.path.is_socket(), (
+            "the stopped daemon must leave its socket behind"
+        )
+        assert len(runner.calls) == 1, "startup must decrypt once and serve nothing"
+        with pytest.raises(OSError), socket(AF_UNIX, SOCK_STREAM) as probe:
+            probe.settimeout(1)
+            probe.connect(fspath(daemon.path))
+    captured = capsys.readouterr()
+    assert captured.err == "", "proactive expiry must not print a traceback"
 
 
 def test_hard_cap_locks_recent_activity(
@@ -308,6 +372,8 @@ def test_hard_cap_locks_recent_activity(
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
     clock = Clock(0.0)
     runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    # Keep the periodic watcher out of the way so the request itself drives expiry.
+    monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 60.0)
 
     with running_daemon(monkeypatch, file, runner, clock, idle=8000) as daemon:
         clock.now = 7199.0
@@ -318,6 +384,8 @@ def test_hard_cap_locks_recent_activity(
         expired = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
         assert expired.ok is False, "hard cap must refuse a just-refreshed value"
         assert expired.error == "locked", "hard cap must report locked"
+        daemon.thread.join(timeout=5)
+        assert not daemon.thread.is_alive(), "a hard-capped daemon must stop"
 
 
 def test_changed_mtime_refreshes_once_before_next_read(
@@ -793,6 +861,38 @@ def test_a_stale_socket_does_not_block_the_next_start(
             assert daemon.path.is_socket(), "the stale socket must be replaced"
         finally:
             daemon.close()
+
+
+def test_an_exited_daemons_socket_is_replaced_by_the_next_serve(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stale socket left by an idle exit is replaced by the next daemon."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 0.01)
+
+    with TemporaryDirectory(prefix="sd-", dir=gettempdir()) as socket_dir:
+        path = Path(socket_dir) / "s.sock"
+        first = DaemonHarness(
+            monkeypatch, path, file, runner, clock, idle=1.0, hard=60.0
+        )
+        try:
+            clock.now = 2.0
+            first.thread.join(timeout=5)
+            assert not first.thread.is_alive(), "the first daemon must exit on idle"
+            assert path.is_socket(), "the exited daemon must leave a stale socket"
+            second = DaemonHarness(monkeypatch, path, file, runner, clock)
+            try:
+                status = second.request(secretsd.Request(op="status"))
+                assert status.ok is True, "the next serve must replace the stale socket"
+                assert status.data == "unlocked", "the replacement must serve requests"
+            finally:
+                second.close()
+        finally:
+            first.close()
 
 
 def test_a_file_at_the_socket_path_is_refused() -> None:
