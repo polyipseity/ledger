@@ -4,12 +4,13 @@
 Keys are readable without any identity because SOPS leaves YAML keys in
 plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
 call ``sops``. Value-dependent commands speak one JSON line at a time to the
-owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
-identity themselves. A missing socket exits 3, and so does a mapping that cannot
-be read or parsed; a locked daemon exits 4. A missing socket, a locked daemon,
-and a mapping that keeps the daemon from starting all print the same pause line,
-which tells the agent to wait for the owner; a missing socket follows it with the
-path it tried and the OS error.
+daemon in :mod:`scripts.secretsd`; they do not decrypt anything themselves.
+When no daemon answers, or the daemon answers ``locked`` before it stops, a
+command waits for any old daemon to exit, spawns a replacement, and retries
+once. Exit 0 is success, 1 a daemon refusal, 2 a usage error, 3 an unavailable
+daemon or I/O failure, and 4 a retried request that is still locked. A failed
+start prints the pause line, the socket path, and the error; an unreadable
+mapping also exits 3 with the pause line.
 """
 
 import re
@@ -17,11 +18,12 @@ import socket as socket_module
 import sys
 from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from os import PathLike, fspath
 from pathlib import Path
 from socket import SOCK_STREAM, socket
-from subprocess import CalledProcessError, run
-from time import monotonic
+from subprocess import DEVNULL, PIPE, CalledProcessError, Popen, run
+from time import monotonic, sleep
 from typing import TextIO, cast
 
 from . import secretsd
@@ -45,6 +47,9 @@ __all__ = (
 """Tracked encrypted mapping, whose keys are readable without an identity."""
 MAPPING_FILE = Path(__file__).resolve().parents[1] / "secrets" / "mappings.yml"
 
+"""Repository root used as the working directory for a spawned daemon."""
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+
 """Exact refusal printed when values are unavailable."""
 PAUSE_LINE = (
     "Values are unavailable. Pause and wait for the owner to start "
@@ -53,6 +58,15 @@ PAUSE_LINE = (
 
 """Typeshed omits the POSIX-only constant on Windows; this command runs on POSIX."""
 _AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
+
+"""Seconds a socket probe waits to connect."""
+_PROBE_TIMEOUT = 1.0
+
+"""Seconds between shutdown, readiness, and spawn checks."""
+_POLL_INTERVAL = 0.05
+
+"""Seconds a spawned daemon has to start answering."""
+_STARTUP_TIMEOUT = 5.0
 
 
 def _run_sops(args: list[str], input: str | None = None) -> str:
@@ -127,20 +141,14 @@ def _print_data(data: str | list[str] | None, *, out: TextIO) -> None:
             print(row, file=out)
 
 
-def _send(
-    request: secretsd.Request,
-    *,
-    path: PathLike[str] | None = None,
-    out: TextIO | None = None,
-) -> int:
-    """Send one newline-terminated request and print the daemon's answer.
+def _exchange(
+    request: secretsd.Request, address: PathLike[str]
+) -> tuple[secretsd.Response | None, OSError | None]:
+    """Send one request to ``address`` and return its response or OS error.
 
-    A failed connection prints the pause line and, below it, the socket path the
-    client tried together with the OS error, so a client and a daemon that
-    disagree about the path are visible instead of guessed at.
+    Raises:
+        ValueError: When the daemon answers with bytes that are not a response.
     """
-    stream = sys.stdout if out is None else out
-    address = secretsd.socket_path() if path is None else path
     try:
         with socket(_AF_UNIX, SOCK_STREAM) as client:
             client.connect(fspath(address))
@@ -154,10 +162,117 @@ def _send(
                     )
                 raw += chunk
     except OSError as exc:
-        print(PAUSE_LINE, file=stream)
-        print(f"daemon at {fspath(address)} failed: {exc}", file=stream)
+        return None, exc
+    try:
+        response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
+    except ValueError as exc:
+        raise ValueError("daemon sent a malformed response") from exc
+    return response, None
+
+
+def _daemon_answers(address: PathLike[str]) -> bool:
+    """Return True when a daemon accepts a connection on ``address``."""
+    with socket(_AF_UNIX, SOCK_STREAM) as probe:
+        probe.settimeout(_PROBE_TIMEOUT)
+        try:
+            probe.connect(fspath(address))
+        except OSError:
+            return False
+    return True
+
+
+def _wait_until_stopped(address: PathLike[str], timeout: float = 5.0) -> bool:
+    """Wait for a shutting-down daemon to stop accepting connections.
+
+    Returns True when nothing answers on ``address``, and False when a daemon
+    still answers after ``timeout`` seconds.
+    """
+    deadline = monotonic() + timeout
+    while _daemon_answers(address):
+        if monotonic() >= deadline:
+            return False
+        sleep(_POLL_INTERVAL)
+    return True
+
+
+def _spawn_daemon(address: PathLike[str]) -> str | None:
+    """Start the daemon module and return None when a daemon answers.
+
+    The child runs detached from the caller's session with its startup stderr
+    captured. A child that exits after another client's daemon won the bind race
+    leaves the socket answering, so the client continues with that winner. Any
+    failure returns an error string instead of raising.
+    """
+    try:
+        child = Popen(
+            [sys.executable, "-m", "scripts.secrets", "daemon"],
+            cwd=fspath(_REPOSITORY_ROOT),
+            stdin=DEVNULL,
+            stdout=DEVNULL,
+            stderr=PIPE,
+            start_new_session=True,
+            text=True,
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        return str(exc)
+    deadline = monotonic() + _STARTUP_TIMEOUT
+    while True:
+        if _daemon_answers(address):
+            return None
+        code = child.poll()
+        if code is not None:
+            if _daemon_answers(address):
+                return None
+            stderr = "" if child.stderr is None else child.stderr.read().strip()
+            return stderr or f"daemon exited with status {code}"
+        if monotonic() >= deadline:
+            with suppress(OSError):
+                child.terminate()
+            return "daemon did not become ready"
+        sleep(_POLL_INTERVAL)
+
+
+def _send(
+    request: secretsd.Request,
+    *,
+    path: PathLike[str] | None = None,
+    out: TextIO | None = None,
+) -> int:
+    """Send one request, starting or replacing the daemon when needed.
+
+    On a connection failure or a locked answer, wait for any shutting-down
+    daemon, spawn one when nothing answers, and retry once. Exit 0 is success,
+    1 a daemon refusal, 3 an unavailable daemon or I/O failure, and 4 a retried
+    request that is still locked.
+    """
+    stream = sys.stdout if out is None else out
+    address = secretsd.socket_path() if path is None else path
+    try:
+        response, error = _exchange(request, address)
+    except ValueError as exc:
+        _print_error(str(exc))
         return 3
-    response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
+    if error is not None or (response is not None and response.error == "locked"):
+        _wait_until_stopped(address)
+        if not _daemon_answers(address):
+            start_error = _spawn_daemon(address)
+            if start_error is not None:
+                print(PAUSE_LINE, file=stream)
+                print(f"daemon at {fspath(address)} failed: {start_error}", file=stream)
+                return 3
+        try:
+            response, error = _exchange(request, address)
+        except ValueError as exc:
+            _print_error(str(exc))
+            return 3
+    if error is not None:
+        print(PAUSE_LINE, file=stream)
+        print(f"daemon at {fspath(address)} failed: {error}", file=stream)
+        return 3
+    if response is None:
+        _print_error("daemon sent no response")
+        return 3
     if response.error == "locked":
         print(PAUSE_LINE, file=stream)
         return 4
@@ -219,8 +334,8 @@ def unset_main(
 def status_main(*, path: PathLike[str] | None = None, out: TextIO | None = None) -> int:
     """Print the daemon's own unlock status.
 
-    An unreachable daemon exits 3 through :func:`_send`, which names the socket
-    path it tried and the OS error beside the pause line.
+    A daemon that cannot be reached or started exits 3 through :func:`_send`,
+    which names the socket path it tried and the error beside the pause line.
     """
     return _send(secretsd.Request(op="status"), path=path, out=out)
 

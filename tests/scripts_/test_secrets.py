@@ -6,16 +6,18 @@ values. Nothing here decrypts real data, encrypts real data, or inspects
 """
 
 import socket as socket_module
+import sys
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from io import StringIO
 from json import dumps
 from os import PathLike, fspath
 from pathlib import Path
 from socket import SOCK_STREAM, socket
-from subprocess import CalledProcessError
+from subprocess import PIPE, CalledProcessError
 from tempfile import TemporaryDirectory, gettempdir
-from threading import Thread
+from threading import Barrier, Lock, Thread
 from typing import cast
 
 import pytest
@@ -56,8 +58,8 @@ def _wire(op: str, key: str | None, value: str | None) -> bytes:
     return (line + "\n").encode("utf-8")
 
 
-def _assert_unreachable(out: str, path: Path) -> None:
-    """Assert the pause line and one line naming ``path`` with the OS error."""
+def _assert_unreachable(out: str, path: Path, detail: str) -> None:
+    """Assert the pause line and one line naming ``path`` with ``detail``."""
     lines = out.splitlines()
     assert len(lines) == 2, "an unreachable daemon prints the pause line and one more"
     assert lines[0] == secrets.PAUSE_LINE, (
@@ -66,9 +68,7 @@ def _assert_unreachable(out: str, path: Path) -> None:
     assert lines[1].startswith(f"daemon at {path} failed: "), (
         "the second line must name the socket path the client tried"
     )
-    assert "No such file or directory" in lines[1], (
-        "the second line must carry the OS error"
-    )
+    assert detail in lines[1], "the second line must carry the error"
 
 
 class FakeDaemon:
@@ -79,13 +79,22 @@ class FakeDaemon:
     sock: socket
     thread: Thread
     count: int
-    response: secretsd.Response
+    response: secretsd.Response | bytes
+    stop_after: bool
 
-    def __init__(self, path: Path, response: secretsd.Response, count: int = 1) -> None:
+    def __init__(
+        self,
+        path: Path,
+        response: secretsd.Response | bytes,
+        count: int = 1,
+        *,
+        stop_after: bool = False,
+    ) -> None:
         """Bind a short unix socket and start the serving thread."""
         self.path = path
         self.response = response
         self.count = count
+        self.stop_after = stop_after
         self.received = []
         self.sock = socket(AF_UNIX, SOCK_STREAM)
         self.sock.bind(fspath(path))
@@ -95,15 +104,26 @@ class FakeDaemon:
 
     def _serve(self) -> None:
         """Read one JSON line per connection and write one JSON line back."""
-        for _ in range(self.count):
+        served = 0
+        while served < self.count:
             connection, _ = self.sock.accept()
             with connection:
                 stream = connection.makefile("rb")
-                self.received.append(stream.readline())
+                line = stream.readline()
                 stream.close()
-                connection.sendall(
-                    (self.response.model_dump_json() + "\n").encode("utf-8")
-                )
+                if not line:
+                    continue
+                self.received.append(line)
+                if isinstance(self.response, bytes):
+                    connection.sendall(self.response)
+                else:
+                    connection.sendall(
+                        (self.response.model_dump_json() + "\n").encode("utf-8")
+                    )
+            served += 1
+            if self.stop_after:
+                self.sock.close()
+                return
 
     def close(self) -> None:
         """Close the listener and join the serving thread."""
@@ -127,17 +147,66 @@ def short_socket_path(name: str = "s.sock") -> Iterator[Path]:
 @contextmanager
 def fake_daemon(
     monkeypatch: pytest.MonkeyPatch,
-    response: secretsd.Response,
+    response: secretsd.Response | bytes,
     count: int = 1,
+    *,
+    stop_after: bool = False,
 ) -> Iterator[FakeDaemon]:
     """Point the CLI at a real short-path socket with canned responses."""
     with short_socket_path() as path:
         monkeypatch.setattr(secretsd, "socket_path", lambda: path)
-        daemon = FakeDaemon(path, response, count)
+        daemon = FakeDaemon(path, response, count, stop_after=stop_after)
         try:
             yield daemon
         finally:
             daemon.close()
+
+
+class SpawningDaemon:
+    """Fake ``_spawn_daemon`` that starts one fake daemon at the given path."""
+
+    addresses: list[PathLike[str]]
+    daemons: list[FakeDaemon]
+    response: secretsd.Response
+
+    def __init__(self, response: secretsd.Response) -> None:
+        """Start with no recorded starts."""
+        self.addresses = []
+        self.daemons = []
+        self.response = response
+
+    def __call__(self, address: PathLike[str]) -> str | None:
+        """Remove a dead socket, start a fake daemon there, and return success."""
+        path = Path(address)
+        path.unlink(missing_ok=True)
+        self.addresses.append(address)
+        self.daemons.append(FakeDaemon(path, self.response))
+        return None
+
+    def close(self) -> None:
+        """Close every fake daemon this spawner started."""
+        for daemon in self.daemons:
+            daemon.close()
+
+
+class FakeProcess:
+    """Minimal process stand-in with an exit code and captured stderr."""
+
+    code: int | None
+    stderr: StringIO
+
+    def __init__(self, code: int | None, stderr_text: str = "") -> None:
+        """Record the exit code and startup stderr the child would expose."""
+        self.code = code
+        self.stderr = StringIO(stderr_text)
+
+    def poll(self) -> int | None:
+        """Return the exit code, or None while the process is still running."""
+        return self.code
+
+    def terminate(self) -> None:
+        """Mark a running process as stopped."""
+        self.code = 0
 
 
 class RecordingRunner:
@@ -303,10 +372,109 @@ def test_status_main_prints_daemon_status(
     assert printed == "unlocked\n"
 
 
-def test_locked_response_exits_four_with_exact_line(
+@pytest.mark.parametrize(
+    ("argv", "stdin_text", "response", "expected_output", "expected_request"),
+    [
+        (
+            ["get", FIRST_KEY],
+            None,
+            secretsd.Response(ok=True, data=FIRST_VALUE),
+            f"{FIRST_VALUE}\n",
+            _wire("get", FIRST_KEY, None),
+        ),
+        (
+            ["reverse", FIRST_VALUE],
+            None,
+            secretsd.Response(ok=True, data=[FIRST_KEY, SECOND_KEY]),
+            f"{FIRST_KEY}\n{SECOND_KEY}\n",
+            _wire("reverse", None, FIRST_VALUE),
+        ),
+        (
+            ["reverse", FIRST_VALUE, "--near"],
+            None,
+            secretsd.Response(ok=True, data=["row", "total 12 shown 10"]),
+            "row\ntotal 12 shown 10\n",
+            _wire("reverse_near", None, FIRST_VALUE),
+        ),
+        (
+            ["set", FIRST_KEY],
+            "new-value\n",
+            secretsd.Response(ok=True),
+            "",
+            _wire("set", FIRST_KEY, "new-value"),
+        ),
+        (
+            ["unset", FIRST_KEY],
+            None,
+            secretsd.Response(ok=True),
+            "",
+            _wire("unset", FIRST_KEY, None),
+        ),
+        (
+            ["status"],
+            None,
+            secretsd.Response(ok=True, data="unlocked"),
+            "unlocked\n",
+            _wire("status", None, None),
+        ),
+    ],
+)
+def test_value_command_starts_missing_daemon(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    stdin_text: str | None,
+    response: secretsd.Response,
+    expected_output: str,
+    expected_request: bytes,
+) -> None:
+    """Every value command starts a missing daemon and then succeeds."""
+    with short_socket_path() as path:
+        spawner = SpawningDaemon(response)
+        monkeypatch.setattr(secrets, "_spawn_daemon", spawner)
+        monkeypatch.setattr(secretsd, "socket_path", lambda: path)
+        if stdin_text is not None:
+            monkeypatch.setattr(sys, "stdin", StringIO(stdin_text))
+        try:
+            assert secrets.main(argv) == 0
+            captured = capsys.readouterr()
+            assert captured.out == expected_output
+            assert captured.err == ""
+            assert spawner.addresses == [path]
+            assert spawner.daemons[0].received == [expected_request]
+        finally:
+            spawner.close()
+
+
+def test_locked_daemon_is_replaced_and_request_retried(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Every value-dependent command refuses a locked daemon with one line."""
+    """A locked answer waits for the daemon to stop, starts one, and retries."""
+    with short_socket_path() as path:
+        old = FakeDaemon(
+            path,
+            secretsd.Response(ok=False, error="locked"),
+            stop_after=True,
+        )
+        spawner = SpawningDaemon(secretsd.Response(ok=True, data=FIRST_VALUE))
+        monkeypatch.setattr(secrets, "_spawn_daemon", spawner)
+        try:
+            assert secrets.get_main(FIRST_KEY, path=path) == 0
+            captured = capsys.readouterr()
+            assert captured.out == f"{FIRST_VALUE}\n"
+            assert captured.err == ""
+            assert old.received == [_wire("get", FIRST_KEY, None)]
+            assert spawner.addresses == [path]
+            assert spawner.daemons[0].received == [_wire("get", FIRST_KEY, None)]
+        finally:
+            old.close()
+            spawner.close()
+
+
+def test_locked_response_exits_four_only_when_retried_request_is_locked(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every value command retries a locked response and exits 4 only if still locked."""
     calls: tuple[Callable[[], int], ...] = (
         lambda: secrets.get_main(FIRST_KEY),
         lambda: secrets.reverse_main(FIRST_VALUE),
@@ -316,34 +484,196 @@ def test_locked_response_exits_four_with_exact_line(
         secrets.status_main,
     )
     for call in calls:
-        with fake_daemon(monkeypatch, secretsd.Response(ok=False, error="locked")):
-            assert call() == 4
+        with short_socket_path() as path:
+            monkeypatch.setattr(secretsd, "socket_path", lambda: path)
+            old = FakeDaemon(
+                path,
+                secretsd.Response(ok=False, error="locked"),
+                stop_after=True,
+            )
+            spawner = SpawningDaemon(secretsd.Response(ok=False, error="locked"))
+            monkeypatch.setattr(secrets, "_spawn_daemon", spawner)
+            try:
+                assert call() == 4
+                captured = capsys.readouterr()
+                assert captured.out == f"{secrets.PAUSE_LINE}\n"
+                assert captured.err == ""
+                assert len(old.received) == 1
+                assert len(spawner.addresses) == 1
+                assert len(spawner.daemons[0].received) == 1
+            finally:
+                old.close()
+                spawner.close()
+
+
+def test_malformed_daemon_response_is_an_error_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A response that is not JSON exits 3 with one error line and no traceback."""
+    with short_socket_path() as path:
+        daemon = FakeDaemon(path, b"not a response\n")
+        try:
+            assert secrets.get_main(FIRST_KEY, path=path) == 3
             captured = capsys.readouterr()
-            assert captured.out == f"{secrets.PAUSE_LINE}\n"
-            assert captured.err == ""
+        finally:
+            daemon.close()
+    assert captured.out == ""
+    assert captured.err.startswith("error: ")
+    assert "Traceback" not in captured.err
+    assert captured.err.count("\n") == 1
+
+
+def test_spawn_failure_prints_pause_line_and_error_exit_three(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed daemon start exits 3 after the pause line and the child's stderr."""
+    calls: list[tuple[list[str], dict[str, object]]] = []
+    process = FakeProcess(3, "error: injected spawn failure\n")
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Record the launch arguments and return a failing fake child."""
+        calls.append((list(args), kwargs))
+        return process
+
+    with short_socket_path("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        assert secrets.get_main(FIRST_KEY, path=absent) == 3
+        captured = capsys.readouterr()
+    _assert_unreachable(captured.out, absent, "injected spawn failure")
+    assert captured.err == ""
+    args, kwargs = calls[0]
+    assert args == [sys.executable, "-m", "scripts.secrets", "daemon"]
+    assert kwargs["cwd"] == fspath(Path(__file__).resolve().parent.parent.parent)
+    assert kwargs["start_new_session"] is True
+    assert kwargs["stderr"] is PIPE
+
+
+def test_spawn_daemon_returns_launch_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Popen failure becomes an error string instead of a traceback."""
+
+    def failing_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Raise the error a missing launcher would raise."""
+        raise OSError("injected exec failure")
+
+    with short_socket_path("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", failing_popen)
+        error = secrets._spawn_daemon(absent)
+    assert error is not None
+    assert "injected exec failure" in error
+
+
+def test_spawn_daemon_polls_until_the_socket_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A running child is polled until the daemon starts answering."""
+    responses = iter([False, True])
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Return a child that stays running while the daemon starts."""
+        return FakeProcess(None)
+
+    def daemon_answers(address: PathLike[str]) -> bool:
+        """Report not ready first and ready after the child poll."""
+        return next(responses)
+
+    def no_sleep(seconds: float) -> None:
+        """Skip the poll delay in this test."""
+
+    with short_socket_path("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_daemon_answers", daemon_answers)
+        monkeypatch.setattr(secrets, "sleep", no_sleep)
+        assert secrets._spawn_daemon(absent) is None
+
+
+def test_two_clients_race_to_start_one_daemon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two clients that both find no daemon share the one that wins the socket."""
+    barrier = Barrier(2)
+    lock = Lock()
+    daemons: list[FakeDaemon] = []
+    spawned: list[list[str]] = []
+
+    with short_socket_path() as path:
+
+        def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+            """Wait for the other launcher, then start one daemon or lose the bind."""
+            del kwargs
+            spawned.append(list(args))
+            barrier.wait(timeout=5)
+            with lock:
+                if not daemons:
+                    daemons.append(
+                        FakeDaemon(
+                            path,
+                            secretsd.Response(ok=True, data=FIRST_VALUE),
+                            count=2,
+                        )
+                    )
+                    return FakeProcess(None)
+            return FakeProcess(3, "error: socket in use by a running daemon\n")
+
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        outputs = [StringIO(), StringIO()]
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [
+                    pool.submit(secrets.get_main, FIRST_KEY, path=path, out=output)
+                    for output in outputs
+                ]
+                results = [future.result(timeout=10) for future in futures]
+            assert results == [0, 0]
+            assert [output.getvalue() for output in outputs] == [
+                f"{FIRST_VALUE}\n",
+                f"{FIRST_VALUE}\n",
+            ]
+            assert len(spawned) == 2
+            assert len(daemons) == 1
+            assert sorted(daemons[0].received) == sorted(
+                [_wire("get", FIRST_KEY, None), _wire("get", FIRST_KEY, None)]
+            )
+        finally:
+            for daemon in daemons:
+                daemon.close()
 
 
 def test_absent_daemon_exits_three_with_pause_line_and_path(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A socket that cannot be reached prints the pause line and the path it tried."""
+    """A socket that cannot be reached or started prints the pause line and path."""
+
+    def failing_spawn(address: PathLike[str]) -> str | None:
+        """Report why the client could not start a daemon."""
+        return "autostart refused"
+
     with short_socket_path("absent") as absent:
         monkeypatch.setattr(secretsd, "socket_path", lambda: absent)
+        monkeypatch.setattr(secrets, "_spawn_daemon", failing_spawn)
         assert secrets.get_main(FIRST_KEY) == 3
         captured = capsys.readouterr()
-    _assert_unreachable(captured.out, absent)
+    _assert_unreachable(captured.out, absent, "autostart refused")
     assert captured.err == ""
 
 
 def test_status_reports_an_unreachable_daemon_with_its_path(
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Status names the socket it could not reach and keeps exit code 3."""
+
+    def failing_spawn(address: PathLike[str]) -> str | None:
+        """Report why the client could not start a daemon."""
+        return "autostart refused"
+
     with short_socket_path("absent") as absent:
+        monkeypatch.setattr(secrets, "_spawn_daemon", failing_spawn)
         assert secrets.status_main(path=absent) == 3
         captured = capsys.readouterr()
-    _assert_unreachable(captured.out, absent)
+    _assert_unreachable(captured.out, absent, "autostart refused")
     assert captured.err == ""
 
 
