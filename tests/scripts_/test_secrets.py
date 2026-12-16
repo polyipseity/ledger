@@ -10,9 +10,9 @@ import sys
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from io import StringIO
+from io import IOBase, StringIO
 from json import dumps
-from os import PathLike, fspath
+from os import PathLike, close, dup, fspath, pipe, write
 from pathlib import Path
 from socket import SOCK_STREAM, socket
 from subprocess import PIPE, CalledProcessError
@@ -63,6 +63,21 @@ def _assert_unreachable(out: str, path: Path, detail: str) -> None:
         "the second line must name the socket path the client tried"
     )
     assert detail in lines[1], "the second line must carry the error"
+
+
+def _child_stderr(target: object) -> tuple[int, int | None]:
+    """Return a child stderr fd and, for a pipe, the parent reader fd.
+
+    A file target is inherited as the same open file description, so a
+    duplicated descriptor stands in for the child's copy. ``PIPE`` becomes a
+    real pipe so a regression to a pipe breaks the way it does in production.
+    """
+    if isinstance(target, int):
+        assert target == PIPE, "unexpected stderr descriptor"
+        read_fd, write_fd = pipe()
+        return write_fd, read_fd
+    assert isinstance(target, IOBase), "Popen stderr must be a file the child inherits"
+    return dup(target.fileno()), None
 
 
 class FakeDaemon:
@@ -190,15 +205,13 @@ class SpawningDaemon:
 
 
 class FakeProcess:
-    """Minimal process stand-in with an exit code and captured stderr."""
+    """Minimal process stand-in with an exit code."""
 
     code: int | None
-    stderr: StringIO
 
-    def __init__(self, code: int | None, stderr_text: str = "") -> None:
-        """Record the exit code and startup stderr the child would expose."""
+    def __init__(self, code: int | None) -> None:
+        """Record the exit code the child would report."""
         self.code = code
-        self.stderr = StringIO(stderr_text)
 
     def poll(self) -> int | None:
         """Return the exit code, or None while the process is still running."""
@@ -549,12 +562,18 @@ def test_spawn_failure_prints_pause_line_and_error_exit_three(
 ) -> None:
     """A failed daemon start exits 3 after the pause line and the child's stderr."""
     calls: list[tuple[list[str], dict[str, object]]] = []
-    process = FakeProcess(3, "error: injected spawn failure\n")
 
     def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
-        """Record the launch arguments and return a failing fake child."""
+        """Write startup stderr into the inherited file and return a failed child."""
         calls.append((list(args), kwargs))
-        return process
+        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        try:
+            write(child_fd, b"error: injected spawn failure\n")
+        finally:
+            if reader_fd is not None:
+                close(reader_fd)
+            close(child_fd)
+        return FakeProcess(3)
 
     with short_socket_path("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
@@ -566,7 +585,77 @@ def test_spawn_failure_prints_pause_line_and_error_exit_three(
     assert args == [sys.executable, "-m", "scripts.secrets", "daemon"]
     assert kwargs["cwd"] == fspath(Path(__file__).resolve().parent.parent.parent)
     assert kwargs["start_new_session"] is True
-    assert kwargs["stderr"] is PIPE
+    assert kwargs["stderr"] != PIPE
+    assert isinstance(kwargs["stderr"], IOBase)
+
+
+def test_spawn_daemon_returns_child_stderr_when_startup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child that exits before readiness returns the stderr it wrote."""
+    written = "error: synthetic startup failure\n"
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Write to the child's inherited stderr and exit before readiness."""
+        del args
+        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        try:
+            write(child_fd, written.encode("utf-8"))
+        finally:
+            if reader_fd is not None:
+                close(reader_fd)
+            close(child_fd)
+        return FakeProcess(3)
+
+    def not_ready(address: PathLike[str]) -> bool:
+        """Report that no daemon answers during startup."""
+        del address
+        return False
+
+    with short_socket_path("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
+        error = secrets._spawn_daemon(absent)
+    assert error == written.strip()
+
+
+def test_spawn_daemon_leaves_child_stderr_writable_after_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A started child can write stderr after the parent closes its copy."""
+    child: list[int] = []
+    reader: list[int] = []
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Keep the stderr descriptor a real child would inherit."""
+        del args
+        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        child.append(child_fd)
+        if reader_fd is not None:
+            reader.append(reader_fd)
+        return FakeProcess(None)
+
+    def ready(address: PathLike[str]) -> bool:
+        """Report a daemon answering so the start succeeds."""
+        del address
+        return True
+
+    with short_socket_path("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_daemon_answers", ready)
+        try:
+            assert secrets._spawn_daemon(absent) is None
+            for reader_fd in reader:
+                close(reader_fd)
+            reader.clear()
+            try:
+                assert write(child[0], b"late daemon diagnostic\n") > 0
+            except BrokenPipeError:
+                pytest.fail("child stderr broke after the parent closed its reader")
+        finally:
+            for reader_fd in reader:
+                close(reader_fd)
+            close(child[0])
 
 
 def test_spawn_daemon_returns_launch_error(
@@ -635,7 +724,7 @@ def test_two_clients_race_to_start_one_daemon(
                         )
                     )
                     return FakeProcess(None)
-            return FakeProcess(3, "error: socket in use by a running daemon\n")
+            return FakeProcess(3)
 
         monkeypatch.setattr(secrets, "Popen", fake_popen)
         outputs = [StringIO(), StringIO()]

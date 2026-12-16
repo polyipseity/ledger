@@ -64,7 +64,7 @@ Prettier formats the code and data files, configured by `.prettierrc.mjs` and `.
 
 **`sops` is missing.** The owner needs it to create or rotate the mapping, and an auto-started daemon needs it to decrypt. Agents read keys with `bun run secrets list` and `grep` without calling `sops`. A value command that must start the daemon exits 3 with the pause line and an error naming `sops`.
 
-**`gpg` is locked.** The owner must unlock the keyring. An auto-started daemon decrypts with the identity available to the calling process. A locked keyring fails that start, so the value command exits 3 with the pause line and the gpg error. Agents never import keys, unlock agents, or bypass the secrets daemon.
+**`gpg` is locked.** The owner must unlock the keyring. An auto-started daemon decrypts with the identity available to the calling process. A locked keyring fails that start, so the value command exits 3 with the pause line and an error naming the failing `sops` command. Agents never import keys, unlock agents, or bypass the secrets daemon.
 
 **A value command fails inside an srt sandbox.** Auto-start needs the sandbox to allow the daemon's decrypt path. It must also allow the socket bind and access to the socket directory. When the srt sandbox denies the fallback bind under `$HOME/.cache/ledger` with `Operation not permitted`, the command exits 3 with that path and error; `secrets/README.md` covers the fallback rules.
 

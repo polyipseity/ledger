@@ -12,11 +12,12 @@ once. The replacement decrypts once with the caller's available identity and
 clears its values when the daemon's idle or hard window closes. Exit 0 is
 success, 1 a daemon refusal, 2 a usage error, 3 an unavailable daemon or I/O
 failure, and 4 a retried request that is still locked. A malformed response
-exits 3 with an `error:` line. When ``list`` or ``grep`` cannot read the
-mapping, it exits 3 with an `error:` line. A failed start or retry in a value
-command prints the pause line and the socket path with its error, exiting 3;
-a retry that is still locked prints the pause line and exits 4. ``daemon``
-prints the pause line and an `error:` line, exiting 3, when it cannot serve.
+exits 3 with an `error:` line, including a malformed retry response. When
+``list`` or ``grep`` cannot read the mapping, it exits 3 with an `error:` line.
+A failed start prints the pause line and the socket path with its error, exiting
+3. A retry that cannot connect prints the same two lines. If a retry is still
+locked, it prints the pause line and exits 4. ``daemon`` prints the pause line
+and an `error:` line, exiting 3, when it cannot serve.
 """
 
 import re
@@ -28,7 +29,8 @@ from contextlib import suppress
 from os import PathLike, fspath
 from pathlib import Path
 from socket import SOCK_STREAM, socket
-from subprocess import DEVNULL, PIPE, CalledProcessError, Popen, run
+from subprocess import DEVNULL, CalledProcessError, Popen, run
+from tempfile import TemporaryFile
 from time import monotonic, sleep
 from typing import TextIO, cast
 
@@ -205,39 +207,42 @@ def _wait_until_stopped(address: PathLike[str], timeout: float = 5.0) -> bool:
 def _spawn_daemon(address: PathLike[str]) -> str | None:
     """Start the daemon module and return None when a daemon answers.
 
-    The child runs detached from the caller's session with its startup stderr
-    captured. A child that exits after another client's daemon won the bind race
-    leaves the socket answering, so the client continues with that winner. Any
-    failure returns an error string instead of raising.
+    The child runs detached from the caller's session with startup stderr
+    written to an unlinked temporary file, so its stderr stays writable after
+    the parent closes its copy. A child that exits after another client's daemon
+    won the bind race leaves the socket answering, so the client continues with
+    that winner. Any failure returns an error string instead of raising.
     """
-    try:
-        child = Popen(
-            [sys.executable, "-m", "scripts.secrets", "daemon"],
-            cwd=fspath(_REPOSITORY_ROOT),
-            stdin=DEVNULL,
-            stdout=DEVNULL,
-            stderr=PIPE,
-            start_new_session=True,
-            text=True,
-            encoding="utf-8",
-        )
-    except OSError as exc:
-        return str(exc)
-    deadline = monotonic() + _STARTUP_TIMEOUT
-    while True:
-        if _daemon_answers(address):
-            return None
-        code = child.poll()
-        if code is not None:
+    with TemporaryFile(mode="w+", encoding="utf-8") as stderr_file:
+        try:
+            child = Popen(
+                [sys.executable, "-m", "scripts.secrets", "daemon"],
+                cwd=fspath(_REPOSITORY_ROOT),
+                stdin=DEVNULL,
+                stdout=DEVNULL,
+                stderr=stderr_file,
+                start_new_session=True,
+                text=True,
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            return str(exc)
+        deadline = monotonic() + _STARTUP_TIMEOUT
+        while True:
             if _daemon_answers(address):
                 return None
-            stderr = "" if child.stderr is None else child.stderr.read().strip()
-            return stderr or f"daemon exited with status {code}"
-        if monotonic() >= deadline:
-            with suppress(OSError):
-                child.terminate()
-            return "daemon did not become ready"
-        sleep(_POLL_INTERVAL)
+            code = child.poll()
+            if code is not None:
+                if _daemon_answers(address):
+                    return None
+                stderr_file.seek(0)
+                stderr = stderr_file.read().strip()
+                return stderr or f"daemon exited with status {code}"
+            if monotonic() >= deadline:
+                with suppress(OSError):
+                    child.terminate()
+                return "daemon did not become ready"
+            sleep(_POLL_INTERVAL)
 
 
 def _send(
