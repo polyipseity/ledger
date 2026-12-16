@@ -4,6 +4,7 @@ The fixtures use UUID-shaped keys and synthetic values. No test prints a
 value; responses are checked through the daemon's JSON line protocol.
 """
 
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from json import dumps
@@ -12,7 +13,7 @@ from pathlib import Path
 from socket import AF_INET, SOCK_STREAM, socket
 from socketserver import BaseRequestHandler
 from stat import S_IMODE
-from subprocess import CalledProcessError
+from subprocess import CalledProcessError, run
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -804,6 +805,81 @@ def test_a_refused_start_creates_no_endpoint_directory(
     with pytest.raises(CalledProcessError):
         secretsd.serve(path=path, file=file, runner=failing, clock=clock)
     assert not path.parent.exists(), "a failed decrypt must leave no directory behind"
+
+
+@pytest.mark.parametrize(
+    ("detached", "expected"),
+    [
+        pytest.param("1", [True], id="detached"),
+        pytest.param(None, [], id="attached"),
+    ],
+)
+def test_stderr_redirects_only_for_a_detached_daemon(
+    detached: str | None,
+    expected: list[bool],
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A detached daemon redirects stderr once, after publishing its endpoint."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE})
+    path = Path(tmp_path) / "daemon.json"
+    published: list[bool] = []
+
+    def record_detach() -> None:
+        """Record whether the endpoint was already published."""
+        published.append(path.is_file())
+
+    if detached is None:
+        monkeypatch.delenv("LEDGER_SECRETS_DETACHED", raising=False)
+    else:
+        monkeypatch.setenv("LEDGER_SECRETS_DETACHED", detached)
+    monkeypatch.setattr(secretsd, "_detach_stderr", record_detach, raising=False)
+    daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+    try:
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must serve after its startup hook"
+    finally:
+        daemon.close()
+    assert published == expected
+
+
+def test_detached_stderr_writes_are_discarded() -> None:
+    """After detaching, writes to fd 2 go to the null device, not the caller's stderr."""
+    repository = Path(__file__).resolve().parents[2]
+    script = (
+        "import os\n"
+        "from scripts import secretsd\n"
+        "secretsd._detach_stderr()\n"
+        "os.write(2, b'synthetic-detached-marker')\n"
+    )
+    completed = run(
+        [sys.executable, "-c", script],
+        cwd=fspath(repository),
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0
+    assert completed.stderr == b""
+
+
+def test_decrypt_refuses_a_malformed_mapping_without_echoing_it() -> None:
+    """A decrypted document of the wrong shape raises a fixed error, never its content."""
+    sentinel = "synthetic-decrypted-sentinel"
+
+    def malformed(args: list[str], input: str | None = None) -> str:
+        """Return a decrypted document whose value is not a string."""
+        del args, input
+        return dumps({FIRST_KEY: {"nested": sentinel}})
+
+    with pytest.raises(
+        ValueError, match="decrypted mapping is not a JSON string map"
+    ) as caught:
+        secretsd._decrypt(malformed, "synthetic.yml")
+    assert sentinel not in str(caught.value)
 
 
 def test_a_request_key_must_be_a_uuid() -> None:

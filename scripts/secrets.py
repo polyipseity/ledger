@@ -7,8 +7,8 @@ call ``sops``. Value-dependent commands (``get``, ``reverse``, ``reverse
 --near``, ``set``, ``unset``, and ``status``) speak one JSON line at a time to
 the daemon in :mod:`scripts.secretsd`; they do not decrypt anything themselves.
 When no daemon answers, or the daemon answers ``locked`` before it stops, a
-command waits for any old daemon to exit, spawns a replacement, and retries
-once. The replacement decrypts once with the caller's available identity and
+command waits for any old daemon to stop, spawns a replacement once it has, and
+retries once. The replacement decrypts once with the caller's available identity and
 clears its values when the daemon's idle or hard window closes. Exit 0 is
 success, 1 a daemon refusal, 2 a usage error, 3 an unavailable daemon or I/O
 failure, and 4 a retried request that is still locked. A malformed response
@@ -23,16 +23,16 @@ pause line and an `error:` line, exiting 3, when it cannot serve.
 import re
 import sys
 from argparse import ArgumentParser, Namespace
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
 from json import dumps
-from os import PathLike, fspath
+from os import PathLike, environ, fspath
 from pathlib import Path
 from socket import AF_INET, SOCK_STREAM, socket
-from subprocess import DEVNULL, CalledProcessError, Popen, run
+from subprocess import DEVNULL, CalledProcessError, Popen, TimeoutExpired, run
 from tempfile import TemporaryFile
 from time import monotonic, sleep
-from typing import TextIO
+from typing import Protocol, TextIO
 
 from pydantic import ValidationError
 
@@ -76,8 +76,17 @@ _PROBE_TIMEOUT = 1.0
 """Seconds between shutdown, readiness, and spawn checks."""
 _POLL_INTERVAL = 0.05
 
+"""Seconds a client waits for a shutting-down daemon to stop answering."""
+_SHUTDOWN_TIMEOUT = 5.0
+
 """Seconds a spawned daemon has to start answering."""
-_STARTUP_TIMEOUT = 5.0
+_STARTUP_TIMEOUT = 30.0
+
+"""Seconds a terminated child gets to exit before it is killed."""
+_REAP_TIMEOUT = 5.0
+
+"""Environment flag marking a spawned daemon's stderr as a detached temp file."""
+_DETACHED_ENV = "LEDGER_SECRETS_DETACHED"
 
 
 def _run_sops(args: list[str], input: str | None = None) -> str:
@@ -156,9 +165,12 @@ def _load_endpoint(address: PathLike[str]) -> secretsd.Endpoint:
     """Read the daemon endpoint published at ``address``.
 
     Raises:
-        OSError: When the endpoint file is not a valid endpoint.
+        OSError: When the endpoint file cannot be read or is not a valid endpoint.
     """
-    text = Path(address).read_text(encoding="utf-8")
+    try:
+        text = Path(address).read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise OSError("endpoint file is not a valid endpoint") from exc
     try:
         return secretsd.Endpoint.model_validate_json(text)
     except ValidationError as exc:
@@ -174,35 +186,28 @@ def _frame(token: str, request: secretsd.Request) -> bytes:
     return (frame + "\n").encode("utf-8")
 
 
-def _exchange(
-    request: secretsd.Request, address: PathLike[str]
-) -> tuple[secretsd.Response | None, OSError | ValueError | None]:
-    """Send one enveloped request to ``address`` and return its response or error.
+def _exchange(request: secretsd.Request, address: PathLike[str]) -> secretsd.Response:
+    """Send one enveloped request to ``address`` and return its response.
 
     Raises:
+        OSError: When the endpoint cannot be read or the connection fails.
         ValueError: When the daemon answers with bytes that are not a response.
     """
+    endpoint = _load_endpoint(address)
+    with socket(AF_INET, SOCK_STREAM) as client:
+        client.settimeout(_CLIENT_TIMEOUT)
+        client.connect(("127.0.0.1", endpoint.port))
+        client.sendall(_frame(endpoint.token, request))
+        raw = b""
+        while not raw.endswith(b"\n"):
+            chunk = client.recv(4096)
+            if not chunk:
+                raise ConnectionError("daemon closed the connection before answering")
+            raw += chunk
     try:
-        endpoint = _load_endpoint(address)
-        with socket(AF_INET, SOCK_STREAM) as client:
-            client.settimeout(_CLIENT_TIMEOUT)
-            client.connect(("127.0.0.1", endpoint.port))
-            client.sendall(_frame(endpoint.token, request))
-            raw = b""
-            while not raw.endswith(b"\n"):
-                chunk = client.recv(4096)
-                if not chunk:
-                    raise ConnectionError(
-                        "daemon closed the connection before answering"
-                    )
-                raw += chunk
-    except (OSError, ValueError) as exc:
-        return None, exc
-    try:
-        response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
+        return secretsd.Response.model_validate_json(raw.decode("utf-8"))
     except ValueError as exc:
         raise ValueError("daemon sent a malformed response") from exc
-    return response, None
 
 
 def _daemon_answers(address: PathLike[str]) -> bool:
@@ -220,13 +225,14 @@ def _daemon_answers(address: PathLike[str]) -> bool:
     return True
 
 
-def _wait_until_stopped(address: PathLike[str], timeout: float = 5.0) -> bool:
+def _wait_until_stopped(address: PathLike[str], timeout: float | None = None) -> bool:
     """Wait for a shutting-down daemon to stop accepting connections.
 
     Returns True when nothing answers at ``address``, and False when a daemon
-    still answers after ``timeout`` seconds.
+    still answers after ``timeout`` seconds, which defaults to
+    ``_SHUTDOWN_TIMEOUT``.
     """
-    deadline = monotonic() + timeout
+    deadline = monotonic() + (_SHUTDOWN_TIMEOUT if timeout is None else timeout)
     while _daemon_answers(address):
         if monotonic() >= deadline:
             return False
@@ -234,16 +240,60 @@ def _wait_until_stopped(address: PathLike[str], timeout: float = 5.0) -> bool:
     return True
 
 
+def _first_line(text: str) -> str:
+    """Return the first non-empty stripped line of ``text``, or an empty string."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
+
+
+class _CapturedStderr(Protocol):
+    """Binary stream surface read back from a child's stderr capture."""
+
+    def seek(self, offset: int, whence: int = 0, /) -> int:
+        """Move the read position and return the new offset."""
+
+    def __iter__(self) -> Iterator[bytes]:
+        """Yield the remaining captured lines as bytes."""
+
+
+def _read_stderr(stderr_file: _CapturedStderr) -> str:
+    """Return the first non-empty line captured from the child's stderr."""
+    stderr_file.seek(0)
+    for raw in stderr_file:
+        line = raw.decode("utf-8", errors="replace").strip()
+        if line:
+            return line
+    return ""
+
+
+def _reap(child: Popen[bytes]) -> None:
+    """Terminate a child, wait briefly, and kill it if it does not exit."""
+    with suppress(OSError):
+        child.terminate()
+    try:
+        child.wait(timeout=_REAP_TIMEOUT)
+    except TimeoutExpired:
+        with suppress(OSError):
+            child.kill()
+        with suppress(OSError, TimeoutExpired):
+            child.wait(timeout=_REAP_TIMEOUT)
+
+
 def _spawn_daemon(address: PathLike[str]) -> str | None:
     """Start the daemon module and return None when a daemon answers.
 
     The child runs detached from the caller's session with startup stderr
     written to an unlinked temporary file, so its stderr stays writable after
-    the parent closes its copy. A child that exits after another client's daemon
-    won the bind race leaves the endpoint answering, so the client continues
-    with that winner. Any failure returns an error string instead of raising.
+    the parent closes its copy. The child is marked detached so it stops writing
+    to that file once it is ready. A child that exits after another client's
+    daemon won the bind race leaves the endpoint answering, so the client
+    continues with that winner. Any failure returns a one-line error string
+    instead of raising.
     """
-    with TemporaryFile(mode="w+", encoding="utf-8") as stderr_file:
+    with TemporaryFile(mode="w+b") as stderr_file:
         try:
             child = Popen(
                 [sys.executable, "-m", "scripts.secrets", "daemon"],
@@ -252,11 +302,10 @@ def _spawn_daemon(address: PathLike[str]) -> str | None:
                 stdout=DEVNULL,
                 stderr=stderr_file,
                 start_new_session=True,
-                text=True,
-                encoding="utf-8",
+                env={**environ, _DETACHED_ENV: "1"},
             )
         except OSError as exc:
-            return str(exc)
+            return _first_line(str(exc)) or "daemon failed to start"
         deadline = monotonic() + _STARTUP_TIMEOUT
         while True:
             if _daemon_answers(address):
@@ -265,14 +314,45 @@ def _spawn_daemon(address: PathLike[str]) -> str | None:
             if code is not None:
                 if _daemon_answers(address):
                     return None
-                stderr_file.seek(0)
-                stderr = stderr_file.read().strip()
+                stderr = _read_stderr(stderr_file)
                 return stderr or f"daemon exited with status {code}"
             if monotonic() >= deadline:
-                with suppress(OSError):
-                    child.terminate()
-                return "daemon did not become ready"
+                _reap(child)
+                stderr = _read_stderr(stderr_file)
+                ready = "daemon did not become ready"
+                return f"{ready}: {stderr}" if stderr else ready
             sleep(_POLL_INTERVAL)
+
+
+def _retry(
+    request: secretsd.Request,
+    address: PathLike[str],
+    stream: TextIO,
+) -> secretsd.Response | None:
+    """Wait for a stopping daemon, spawn one when needed, and retry once.
+
+    Returns the retried response, or None after printing a start, connection,
+    or malformed-response failure that exits 3.
+    """
+    if _wait_until_stopped(address):
+        start_error = _spawn_daemon(address)
+        if start_error is not None:
+            print(PAUSE_LINE, file=stream)
+            print(
+                f"daemon at {fspath(address)} failed: {_first_line(start_error)}",
+                file=stream,
+            )
+            return None
+    try:
+        return _exchange(request, address)
+    except ValueError as exc:
+        _print_error(str(exc))
+        return None
+    except OSError as exc:
+        detail = _first_line(str(exc)) or "connection failed"
+        print(PAUSE_LINE, file=stream)
+        print(f"daemon at {fspath(address)} failed: {detail}", file=stream)
+        return None
 
 
 def _send(
@@ -291,30 +371,21 @@ def _send(
     stream = sys.stdout if out is None else out
     address = secretsd.endpoint_path() if path is None else path
     try:
-        response, error = _exchange(request, address)
+        response = _exchange(request, address)
     except ValueError as exc:
         _print_error(str(exc))
         return 3
-    if error is not None or (response is not None and response.error == "locked"):
-        _wait_until_stopped(address)
-        if not _daemon_answers(address):
-            start_error = _spawn_daemon(address)
-            if start_error is not None:
-                print(PAUSE_LINE, file=stream)
-                print(f"daemon at {fspath(address)} failed: {start_error}", file=stream)
-                return 3
-        try:
-            response, error = _exchange(request, address)
-        except ValueError as exc:
-            _print_error(str(exc))
+    except OSError:
+        retried = _retry(request, address, stream)
+        if retried is None:
             return 3
-    if error is not None:
-        print(PAUSE_LINE, file=stream)
-        print(f"daemon at {fspath(address)} failed: {error}", file=stream)
-        return 3
-    if response is None:
-        _print_error("daemon sent no response")
-        return 3
+        response = retried
+    else:
+        if response.error == "locked":
+            retried = _retry(request, address, stream)
+            if retried is None:
+                return 3
+            response = retried
     if response.error == "locked":
         print(PAUSE_LINE, file=stream)
         return 4

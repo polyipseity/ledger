@@ -28,7 +28,7 @@ from threading import Event, Lock, Thread
 from types import TracebackType
 from typing import Literal, Protocol, Self, cast, override
 
-from pydantic import BaseModel, Field, TypeAdapter, field_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
 
 from .utils.secret_index import near_matches
 
@@ -72,6 +72,9 @@ _UUID_PATTERN = re.compile(
 
 """Response text a reload failure earns, unless the caller names its own."""
 _REFRESH_FAILED = "refresh failed"
+
+"""Environment flag telling a spawned daemon its stderr is a detached temp file."""
+_DETACHED_ENV = "LEDGER_SECRETS_DETACHED"
 
 
 class InvalidKey(ValueError):
@@ -251,9 +254,17 @@ def _write_endpoint(path: Path, endpoint: Endpoint) -> None:
 
 
 def _decrypt(runner: Callable[..., str], file: str) -> dict[str, str]:
-    """Decrypt the mapping once and validate the JSON as string pairs."""
+    """Decrypt the mapping once and validate the JSON as string pairs.
+
+    Raises:
+        ValueError: When the decrypted document is not a JSON string map, with
+            a fixed message so decrypted input never reaches stderr.
+    """
     text = runner(["sops", "--decrypt", "--output-type", "json", file])
-    return TypeAdapter(dict[str, str]).validate_json(text)
+    try:
+        return TypeAdapter(dict[str, str]).validate_json(text)
+    except ValidationError as exc:
+        raise ValueError("decrypted mapping is not a JSON string map") from exc
 
 
 def _refresh_or_refusal(
@@ -397,6 +408,16 @@ def _remove_endpoint(endpoint_file: Path, endpoint: Endpoint) -> None:
         endpoint_file.unlink()
 
 
+def _detach_stderr() -> None:
+    """Point fd 2 at the null device so a detached daemon's stderr is discarded."""
+    descriptor = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(descriptor, 2)
+    finally:
+        if descriptor != 2:
+            os.close(descriptor)
+
+
 def serve(
     path: PathLike[str],
     *,
@@ -517,6 +538,8 @@ def serve(
     watch = Thread(target=watch_expiry, daemon=True)
     try:
         with server:
+            if os.environ.get(_DETACHED_ENV) == "1":
+                _detach_stderr()
             watch.start()
             try:
                 server.serve_forever()

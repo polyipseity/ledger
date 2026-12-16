@@ -14,9 +14,11 @@ from json import dumps
 from os import PathLike, close, dup, fspath, pipe, write
 from pathlib import Path
 from socket import AF_INET, SOCK_STREAM, socket
-from subprocess import PIPE, CalledProcessError
+from subprocess import PIPE, CalledProcessError, TimeoutExpired
 from tempfile import TemporaryDirectory
 from threading import Barrier, Lock, Thread
+from time import monotonic
+from typing import cast
 
 import pytest
 
@@ -191,9 +193,9 @@ class SpawningDaemon:
 
     addresses: list[PathLike[str]]
     daemons: list[FakeDaemon]
-    response: secretsd.Response
+    response: secretsd.Response | bytes
 
-    def __init__(self, response: secretsd.Response) -> None:
+    def __init__(self, response: secretsd.Response | bytes) -> None:
         """Start with no recorded starts."""
         self.addresses = []
         self.daemons = []
@@ -213,21 +215,43 @@ class SpawningDaemon:
 
 
 class FakeProcess:
-    """Minimal process stand-in with an exit code."""
+    """Minimal process stand-in with an exit code and reap tracking."""
 
     code: int | None
+    terminates: int
+    kills: int
+    waits: list[float | None]
+    ignores_terminate: bool
 
-    def __init__(self, code: int | None) -> None:
+    def __init__(self, code: int | None, *, ignores_terminate: bool = False) -> None:
         """Record the exit code the child would report."""
         self.code = code
+        self.ignores_terminate = ignores_terminate
+        self.terminates = 0
+        self.kills = 0
+        self.waits = []
 
     def poll(self) -> int | None:
         """Return the exit code, or None while the process is still running."""
         return self.code
 
     def terminate(self) -> None:
-        """Mark a running process as stopped."""
-        self.code = 0
+        """Mark a running process as stopped unless it ignores termination."""
+        self.terminates += 1
+        if not self.ignores_terminate:
+            self.code = 0
+
+    def wait(self, timeout: float | None = None) -> int:
+        """Return the exit code, or raise TimeoutExpired while still running."""
+        self.waits.append(timeout)
+        if self.code is None:
+            raise TimeoutExpired(["injected-child"], timeout or 0.0)
+        return self.code
+
+    def kill(self) -> None:
+        """Force the process to exit."""
+        self.kills += 1
+        self.code = -9
 
 
 class RecordingRunner:
@@ -506,6 +530,39 @@ def test_locked_daemon_is_replaced_and_request_retried(
             spawner.close()
 
 
+def test_a_locked_daemon_that_never_stops_is_retried_without_a_spawn(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A locked daemon still answering after the shutdown timeout is retried, not replaced."""
+    monkeypatch.setattr(secrets, "_SHUTDOWN_TIMEOUT", 0.05, raising=False)
+    with temp_endpoint() as path:
+        old = FakeDaemon(
+            path,
+            secretsd.Response(ok=False, error="locked"),
+            count=2,
+        )
+        spawner = SpawningDaemon(secretsd.Response(ok=True, data=FIRST_VALUE))
+        monkeypatch.setattr(secrets, "_spawn_daemon", spawner)
+        try:
+            started = monotonic()
+            assert secrets.get_main(FIRST_KEY, path=path) == 4
+            elapsed = monotonic() - started
+            captured = capsys.readouterr()
+            assert elapsed < 2.0, "the client must honor _SHUTDOWN_TIMEOUT"
+            assert spawner.addresses == [], (
+                "a still-answering daemon must not be replaced"
+            )
+            assert old.received == [
+                _wire("get", FIRST_KEY, None),
+                _wire("get", FIRST_KEY, None),
+            ]
+        finally:
+            old.close()
+            spawner.close()
+    assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    assert captured.err == ""
+
+
 def test_locked_response_exits_four_only_when_retried_request_is_locked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -541,6 +598,42 @@ def test_locked_response_exits_four_only_when_retried_request_is_locked(
                 spawner.close()
 
 
+def test_exchange_returns_the_daemon_response() -> None:
+    """A successful exchange returns the response model directly."""
+    response = secretsd.Response(ok=True, data="unlocked")
+    with temp_endpoint() as path:
+        daemon = FakeDaemon(path, response)
+        try:
+            assert secrets._exchange(secretsd.Request(op="status"), path) == response
+        finally:
+            daemon.close()
+
+
+def test_exchange_raises_os_error_when_no_daemon_answers() -> None:
+    """A missing endpoint is an OSError, not an error tuple."""
+    with temp_endpoint("absent") as absent, pytest.raises(OSError):
+        secrets._exchange(secretsd.Request(op="status"), absent)
+
+
+def test_exchange_raises_os_error_for_an_undecodable_endpoint() -> None:
+    """An endpoint file with invalid UTF-8 is an endpoint failure, not a response."""
+    with temp_endpoint() as path:
+        path.write_bytes(b"\xff\xfe")
+        with pytest.raises(OSError, match="not a valid endpoint"):
+            secrets._exchange(secretsd.Request(op="status"), path)
+
+
+def test_exchange_raises_value_error_for_a_malformed_response() -> None:
+    """A response that is not a response document is a ValueError."""
+    with temp_endpoint() as path:
+        daemon = FakeDaemon(path, b"not a response\n")
+        try:
+            with pytest.raises(ValueError, match="malformed response"):
+                secrets._exchange(secretsd.Request(op="status"), path)
+        finally:
+            daemon.close()
+
+
 @pytest.mark.parametrize(
     "payload",
     [b"not a response\n", b"\xff\xfe\n"],
@@ -563,6 +656,48 @@ def test_malformed_daemon_response_is_an_error_line(
     assert "malformed response" in captured.err
     assert "Traceback" not in captured.err
     assert captured.err.count("\n") == 1
+
+
+def test_a_malformed_retry_response_exits_three(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A malformed response after a respawn is one error line and exit 3."""
+    with temp_endpoint() as path:
+        old = FakeDaemon(
+            path,
+            secretsd.Response(ok=False, error="locked"),
+            stop_after=True,
+        )
+        spawner = SpawningDaemon(b"not a response\n")
+        monkeypatch.setattr(secrets, "_spawn_daemon", spawner)
+        try:
+            assert secrets.get_main(FIRST_KEY, path=path) == 3
+            captured = capsys.readouterr()
+        finally:
+            old.close()
+            spawner.close()
+    assert captured.out == ""
+    assert captured.err.startswith("error: ")
+    assert "malformed response" in captured.err
+    assert captured.err.count("\n") == 1
+
+
+def test_a_multiline_spawn_error_is_emitted_on_one_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A spawner error with newlines still prints the pause line and one failure line."""
+
+    def failing_spawn(address: PathLike[str]) -> str | None:
+        """Return a two-line diagnostic from the spawner."""
+        del address
+        return "first synthetic line\nsecond line"
+
+    with temp_endpoint("absent") as absent:
+        monkeypatch.setattr(secrets, "_spawn_daemon", failing_spawn)
+        assert secrets.get_main(FIRST_KEY, path=absent) == 3
+        captured = capsys.readouterr()
+    _assert_unreachable(captured.out, absent, "first synthetic line")
+    assert captured.err == ""
 
 
 def test_a_malformed_endpoint_never_prints_its_token(
@@ -630,6 +765,7 @@ def test_spawn_failure_prints_pause_line_and_error_exit_three(
             close(child_fd)
         return FakeProcess(3)
 
+    monkeypatch.setenv("SYNTHETIC_INHERITED_ENV", "kept")
     with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
         assert secrets.get_main(FIRST_KEY, path=absent) == 3
@@ -642,6 +778,9 @@ def test_spawn_failure_prints_pause_line_and_error_exit_three(
     assert kwargs["start_new_session"] is True
     assert kwargs["stderr"] != PIPE
     assert isinstance(kwargs["stderr"], IOBase)
+    env = cast("dict[str, str]", kwargs["env"])
+    assert env["LEDGER_SECRETS_DETACHED"] == "1"
+    assert env["SYNTHETIC_INHERITED_ENV"] == "kept"
 
 
 def test_spawn_daemon_returns_child_stderr_when_startup_fails(
@@ -680,11 +819,15 @@ def test_spawn_daemon_leaves_child_stderr_writable_after_start(
     """A started child can write stderr after the parent closes its copy."""
     child: list[int] = []
     reader: list[int] = []
+    handles: list[IOBase] = []
 
     def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
         """Keep the stderr descriptor a real child would inherit."""
         del args
-        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        stderr_file = kwargs["stderr"]
+        assert isinstance(stderr_file, IOBase)
+        handles.append(stderr_file)
+        child_fd, reader_fd = _child_stderr(stderr_file)
         child.append(child_fd)
         if reader_fd is not None:
             reader.append(reader_fd)
@@ -700,6 +843,7 @@ def test_spawn_daemon_leaves_child_stderr_writable_after_start(
         monkeypatch.setattr(secrets, "_daemon_answers", ready)
         try:
             assert secrets._spawn_daemon(absent) is None
+            assert handles[0].closed, "the parent must close its stderr handle"
             for reader_fd in reader:
                 close(reader_fd)
             reader.clear()
@@ -713,20 +857,172 @@ def test_spawn_daemon_leaves_child_stderr_writable_after_start(
             close(child[0])
 
 
-def test_spawn_daemon_returns_launch_error(
+def test_spawn_daemon_deadline_terminates_reaps_and_reports_stderr(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A Popen failure becomes an error string instead of a traceback."""
+    """A child that never becomes ready is terminated, reaped, and its stderr named."""
+    process: list[FakeProcess] = []
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Write startup stderr into the inherited file and keep the child running."""
+        del args
+        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        try:
+            write(child_fd, b"\nerror: synthetic startup stall\nsecond line\n")
+        finally:
+            if reader_fd is not None:
+                close(reader_fd)
+            close(child_fd)
+        child = FakeProcess(None)
+        process.append(child)
+        return child
+
+    def not_ready(address: PathLike[str]) -> bool:
+        """Report that no daemon answers during startup."""
+        del address
+        return False
+
+    with temp_endpoint("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
+        monkeypatch.setattr(secrets, "_STARTUP_TIMEOUT", 0.0)
+        error = secrets._spawn_daemon(absent)
+    assert error == "daemon did not become ready: error: synthetic startup stall"
+    child = process[0]
+    assert child.terminates == 1
+    assert child.kills == 0
+    assert child.waits, "the deadline path must reap the child"
+    assert all(timeout is not None and timeout > 0 for timeout in child.waits), (
+        "the reap wait must be bounded"
+    )
+
+
+def test_spawn_daemon_deadline_kills_a_child_that_ignores_terminate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child that ignores termination is killed so the deadline path can reap it."""
+    process: list[FakeProcess] = []
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Return a child that ignores termination until killed."""
+        del args, kwargs
+        child = FakeProcess(None, ignores_terminate=True)
+        process.append(child)
+        return child
+
+    def not_ready(address: PathLike[str]) -> bool:
+        """Report that no daemon answers during startup."""
+        del address
+        return False
+
+    with temp_endpoint("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
+        monkeypatch.setattr(secrets, "_STARTUP_TIMEOUT", 0.0)
+        error = secrets._spawn_daemon(absent)
+    assert error == "daemon did not become ready"
+    child = process[0]
+    assert child.terminates == 1
+    assert child.kills == 1
+    assert child.code == -9
+
+
+def test_spawn_daemon_reports_the_first_non_empty_stderr_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A crashed child reports only its first non-empty stderr line."""
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Write two stderr lines into the inherited file and exit."""
+        del args
+        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        try:
+            write(child_fd, b"\nfirst synthetic line\nsecond line\n")
+        finally:
+            if reader_fd is not None:
+                close(reader_fd)
+            close(child_fd)
+        return FakeProcess(3)
+
+    def not_ready(address: PathLike[str]) -> bool:
+        """Report that no daemon answers during startup."""
+        del address
+        return False
+
+    with temp_endpoint("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
+        error = secrets._spawn_daemon(absent)
+    assert error == "first synthetic line"
+
+
+def test_spawn_daemon_decodes_invalid_utf8_stderr_with_replacement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Undecodable startup stderr is decoded with replacement, not a traceback."""
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Write invalid UTF-8 into the inherited stderr file and exit."""
+        del args
+        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        try:
+            write(child_fd, b"bad \xff startup\n")
+        finally:
+            if reader_fd is not None:
+                close(reader_fd)
+            close(child_fd)
+        return FakeProcess(3)
+
+    def not_ready(address: PathLike[str]) -> bool:
+        """Report that no daemon answers during startup."""
+        del address
+        return False
+
+    with temp_endpoint("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
+        error = secrets._spawn_daemon(absent)
+    assert error == "bad \ufffd startup"
+
+
+def test_spawn_failure_diagnostic_is_emitted_on_one_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A multi-line child stderr reaches the client as one failure line."""
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Write multi-line stderr into the inherited file and exit."""
+        del args
+        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        try:
+            write(child_fd, b"\nerror: first synthetic line\nsecond line\n")
+        finally:
+            if reader_fd is not None:
+                close(reader_fd)
+            close(child_fd)
+        return FakeProcess(3)
+
+    with temp_endpoint("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        assert secrets.get_main(FIRST_KEY, path=absent) == 3
+        captured = capsys.readouterr()
+    _assert_unreachable(captured.out, absent, "error: first synthetic line")
+    assert captured.err == ""
+
+
+def test_spawn_daemon_returns_launch_error_on_one_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A multi-line Popen failure becomes one error line instead of a traceback."""
 
     def failing_popen(args: list[str], **kwargs: object) -> FakeProcess:
         """Raise the error a missing launcher would raise."""
-        raise OSError("injected exec failure")
+        raise OSError("injected exec failure\nsecond line")
 
     with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", failing_popen)
         error = secrets._spawn_daemon(absent)
-    assert error is not None
-    assert "injected exec failure" in error
+    assert error == "injected exec failure"
 
 
 def test_spawn_daemon_polls_until_the_endpoint_answers(
@@ -965,6 +1261,33 @@ def test_a_malformed_mapping_exits_three_with_the_pause_line(
     captured = capsys.readouterr()
     assert captured.out == f"{secrets.PAUSE_LINE}\n"
     assert captured.err.startswith("error: ")
+
+
+def test_a_malformed_decrypted_mapping_never_prints_its_content(
+    tmp_path: PathLike[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Malformed decrypted values exit 3 without their content in stdout or stderr."""
+    sentinel = "synthetic-decrypted-sentinel"
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder", encoding="utf-8")
+
+    def malformed(args: list[str], input: str | None = None) -> str:
+        """Return decrypted JSON whose value carries the sentinel, not a string."""
+        del args, input
+        return dumps({FIRST_KEY: [sentinel]})
+
+    assert (
+        secrets.daemon_main(
+            file=file, path=Path(tmp_path) / "daemon.json", runner=malformed
+        )
+        == 3
+    )
+    captured = capsys.readouterr()
+    assert captured.out == f"{secrets.PAUSE_LINE}\n"
+    assert captured.err.startswith("error: ")
+    assert captured.err.count("\n") == 1
+    assert sentinel not in captured.out
+    assert sentinel not in captured.err
 
 
 def test_a_mapping_that_cannot_be_decrypted_exits_three(
