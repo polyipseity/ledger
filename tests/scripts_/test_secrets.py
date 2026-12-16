@@ -677,6 +677,93 @@ def test_status_reports_an_unreachable_daemon_with_its_path(
     assert captured.err == ""
 
 
+def test_sandbox_tmpdir_does_not_move_the_home_cache_socket(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SANDBOX_RUNTIME and a changed TMPDIR keep the socket in the home cache."""
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    monkeypatch.setenv("SANDBOX_RUNTIME", "1")
+    home = Path(tmp_path) / "home"
+    monkeypatch.setenv("HOME", fspath(home))
+    sandbox_tmp = Path(tmp_path) / "sandbox-tmp"
+    owner_tmp = Path(tmp_path) / "owner-tmp"
+    sandbox_tmp.mkdir()
+    owner_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", fspath(sandbox_tmp))
+    sandboxed = secretsd.socket_path()
+    monkeypatch.setenv("TMPDIR", fspath(owner_tmp))
+    owner = secretsd.socket_path()
+    assert sandboxed == owner, "a changed TMPDIR must not move the socket"
+    assert owner == home / ".cache" / "ledger" / "secrets.sock"
+
+
+def test_auto_start_creates_and_uses_the_fallback_socket_directory(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An auto-started daemon makes the missing fallback directory and serves."""
+    mapping = Path(tmp_path) / "mappings.yml"
+    mapping.write_text("placeholder", encoding="utf-8")
+
+    def runner(args: list[str], input: str | None = None) -> str:
+        """Return a synthetic decrypted mapping for the daemon's first read."""
+        del args, input
+        return dumps({FIRST_KEY: FIRST_VALUE})
+
+    with TemporaryDirectory(prefix="sf-", dir=gettempdir()) as temp:
+        home = Path(temp) / "h"
+        monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+        monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+        monkeypatch.setenv("SANDBOX_RUNTIME", "1")
+        monkeypatch.setenv("HOME", fspath(home))
+        path = secretsd.socket_path()
+        assert not path.parent.exists(), "the fixture must start without the directory"
+        monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 0.01)
+        clock_now = [0.0]
+
+        def clock() -> float:
+            """Return the test clock so the daemon can expire on demand."""
+            return clock_now[0]
+
+        process = FakeProcess(None)
+        completed: list[bool] = []
+
+        def serve() -> None:
+            """Run the daemon command in a thread in place of the child process."""
+            try:
+                secrets.daemon_main(file=mapping, runner=runner, clock=clock)
+            finally:
+                process.code = 3
+            completed.append(True)
+
+        thread = Thread(target=serve, daemon=True)
+
+        def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+            """Start the in-thread daemon instead of a subprocess."""
+            del args, kwargs
+            thread.start()
+            return process
+
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        try:
+            assert secrets.status_main() == 0
+            captured = capsys.readouterr()
+            assert captured.out == "unlocked\n"
+            assert captured.err == ""
+            assert path.parent.is_dir(), "the daemon must create the fallback directory"
+            assert path.is_socket(), "the daemon must bind inside the created directory"
+            clock_now[0] = 601.0
+            thread.join(timeout=5)
+            assert not thread.is_alive(), "the auto-started daemon must exit on idle"
+            assert completed == [True], "the daemon thread must return cleanly"
+        finally:
+            if thread.is_alive():
+                clock_now[0] = 601.0
+                thread.join(timeout=5)
+
+
 def test_daemon_main_calls_serve_with_cli_dependencies(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
