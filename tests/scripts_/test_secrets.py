@@ -148,7 +148,7 @@ class FakeDaemon:
             self.sock.bind(("127.0.0.1", 0))
             self.sock.listen(
                 max(count, 16)
-            )  # probes and retried requests queue before accept
+            )  # connections and retried requests queue before accept
             endpoint = secretsd.Endpoint(
                 port=self.sock.getsockname()[1], token=self.token
             )
@@ -173,7 +173,7 @@ class FakeDaemon:
         while served < self.count:
             try:
                 connection, _ = self.sock.accept()
-            # macOS aborts a pending accept when a liveness probe closes first.
+            # macOS aborts a pending accept when an early client disconnect closes first.
             except ConnectionAbortedError:
                 continue
             with connection:
@@ -207,7 +207,7 @@ class FakeDaemon:
 
 
 class AbortingListener(socket):
-    """TCP listener whose first accept aborts like a closed liveness probe."""
+    """TCP listener whose first accept aborts like an early client disconnect."""
 
     aborts_remaining: int
 
@@ -602,7 +602,6 @@ def test_a_stale_reused_port_endpoint_is_replaced_without_contacting_the_listene
         path.write_text(stale.model_dump_json(), encoding="utf-8")
         spawner = SpawningDaemon(response)
         monkeypatch.setattr(secrets, "_spawn_daemon", spawner)
-        monkeypatch.setattr(secrets, "_SHUTDOWN_TIMEOUT", 0.05, raising=False)
         try:
             assert secrets.get_main(FIRST_KEY, path=path) == 0
             captured = capsys.readouterr()
@@ -799,7 +798,7 @@ def test_locked_response_exits_four_only_when_retried_request_is_locked(
 def test_fake_daemon_retries_after_an_aborted_accept(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A liveness-probe abort retries accept instead of ending the fake daemon."""
+    """An early client disconnect abort retries accept instead of ending the fake daemon."""
     response = secretsd.Response(ok=True, data=FIRST_VALUE)
     listener = AbortingListener()
     with temp_endpoint() as path:
@@ -1280,6 +1279,32 @@ def test_spawn_failure_diagnostic_is_emitted_on_one_line(
         assert secrets.get_main(FIRST_KEY, path=absent) == 3
         captured = capsys.readouterr()
     _assert_unreachable(captured.out, absent, "error: first synthetic line")
+    assert captured.err == ""
+
+
+def test_a_carriage_return_in_child_stderr_is_reported_on_one_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A carriage return inside a child diagnostic stays one failure line."""
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Write a carriage return inside the stderr diagnostic and exit."""
+        del args
+        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        try:
+            write(child_fd, b"error: first synthetic line\rsecond line\n")
+        finally:
+            if reader_fd is not None:
+                close(reader_fd)
+            close(child_fd)
+        return FakeProcess(3)
+
+    with temp_endpoint("absent") as absent:
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        assert secrets.get_main(FIRST_KEY, path=absent) == 3
+        captured = capsys.readouterr()
+    _assert_unreachable(captured.out, absent, "error: first synthetic line")
+    assert "\r" not in captured.out
     assert captured.err == ""
 
 

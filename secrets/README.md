@@ -4,13 +4,13 @@
 
 `bun run secrets list` and `bun run secrets grep <pattern>` read keys only. They work while locked and never call `sops`.
 
-The value commands are `bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status`. Any of them auto-starts the daemon when no daemon answers. `set` reads the value from one stdin line, never from argv.
+The value commands are `bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status`. Any of them auto-starts the daemon when no live daemon owns the lifetime lock. `set` reads the value from one stdin line, never from argv.
 
 The daemon decrypts once at start with the identity available to the calling process. It refreshes on a request when the ciphertext changes. After 600 seconds idle or 7200 seconds from start, it clears its values and exits. The next value command then starts a replacement.
 
 When a daemon is locked or expired, the next value command waits for it to stop, starts a replacement, and retries its request once. In a race to start a missing daemon, a client whose child loses the startup race continues with the daemon that won.
 
-Value commands reach the daemon at the repo-local endpoint `.cache/ledger/daemon.json` (mode `0600`), inside `.cache/ledger` (mode `0700`), which the daemon creates only after the first decrypt succeeds. The endpoint file carries an ephemeral loopback port on `127.0.0.1` and a random token generated for that daemon start, never mapping values. `.cache` is already gitignored. A short-lived startup lock at `.cache/ledger/daemon.lock` keeps two starts from claiming the same endpoint. A live owner holds the lifetime lock `.cache/ledger/daemon.alive.lock`; when no owner holds it, a stale endpoint or reused port is replaced by a new daemon, so no manual endpoint removal is needed.
+Value commands reach the daemon at the repo-local endpoint `.cache/ledger/daemon.json` (mode `0600`), inside `.cache/ledger` (mode `0700`), which the daemon creates only after the first decrypt succeeds. The endpoint file carries an ephemeral loopback port on `127.0.0.1` and a random token generated for that daemon start, never mapping values. `.cache` is already gitignored. A short-lived startup lock at `.cache/ledger/daemon.lock` keeps two starts from claiming the same endpoint. A live owner holds the lifetime lock `.cache/ledger/daemon.alive.lock`; when no owner holds it, a stale endpoint is replaced and a reused port is bypassed, so no manual endpoint removal is needed.
 
 Inside the current srt sandbox, auto-start needs the sandbox's decrypt path for `sops` and its key access, plus the existing `allowLocalBinding: true` setting. Another sandbox that denies loopback binding or omits `allowLocalBinding: true` makes the value command exit 3 with the endpoint path and error. Do not change the sandbox allowlist or add a host service. No bypass is planned.
 

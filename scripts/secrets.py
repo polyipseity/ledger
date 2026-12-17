@@ -25,7 +25,7 @@ import os
 import re
 import sys
 from argparse import ArgumentParser, Namespace
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from json import dumps
 from os import PathLike, environ, fspath
@@ -270,18 +270,15 @@ class _CapturedStderr(Protocol):
     def seek(self, offset: int, whence: int = 0, /) -> int:
         """Move the read position and return the new offset."""
 
-    def __iter__(self) -> Iterator[bytes]:
-        """Yield the remaining captured lines as bytes."""
+    def read(self) -> bytes:
+        """Read the remaining captured bytes."""
 
 
 def _read_stderr(stderr_file: _CapturedStderr) -> str:
     """Return the first non-empty line captured from the child's stderr."""
     stderr_file.seek(0)
-    for raw in stderr_file:
-        line = raw.decode("utf-8", errors="replace").strip()
-        if line:
-            return line
-    return ""
+    text = stderr_file.read().decode("utf-8", errors="replace")
+    return _first_line(text)
 
 
 def _reap(child: Popen[bytes]) -> None:
