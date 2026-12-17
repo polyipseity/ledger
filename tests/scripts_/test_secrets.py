@@ -17,7 +17,7 @@ from pathlib import Path
 from socket import AF_INET, SOCK_STREAM, socket
 from subprocess import PIPE, CalledProcessError, TimeoutExpired
 from tempfile import TemporaryDirectory
-from threading import Barrier, Lock, Thread
+from threading import Barrier, Event, Lock, Thread
 from time import monotonic
 from typing import cast, override
 
@@ -92,6 +92,22 @@ def _child_stderr(target: object) -> tuple[int, int | None]:
     return dup(target.fileno()), None
 
 
+def _closed_loopback_port() -> int:
+    """Return a loopback port with no listener bound to it."""
+    with socket(AF_INET, SOCK_STREAM) as closed:
+        closed.bind(("127.0.0.1", 0))
+        return closed.getsockname()[1]
+
+
+def _owner_lock_held(path: Path) -> bool:
+    """Report whether a live owner holds the lifetime lock beside ``path``."""
+    owner = secretsd._acquire_owner_lock(path.parent / secretsd._OWNER_LOCK_FILE_NAME)
+    if owner is None:
+        return True
+    close(owner)
+    return False
+
+
 class FakeDaemon:
     """Answer one canned response for each connection and record requests."""
 
@@ -99,6 +115,7 @@ class FakeDaemon:
     token: str
     received: list[bytes]
     sock: socket
+    owner: int | None
     thread: Thread
     count: int
     response: secretsd.Response | bytes
@@ -121,7 +138,13 @@ class FakeDaemon:
         self.token = ENDPOINT_TOKEN
         self.received = []
         self.sock = listener if listener is not None else socket(AF_INET, SOCK_STREAM)
+        self.owner = None
         try:
+            self.owner = secretsd._acquire_owner_lock(
+                path.parent / secretsd._OWNER_LOCK_FILE_NAME
+            )
+            if self.owner is None:
+                raise OSError("another fake daemon owns the owner lock")
             self.sock.bind(("127.0.0.1", 0))
             self.sock.listen(
                 max(count, 16)
@@ -131,10 +154,18 @@ class FakeDaemon:
             )
             self.path.write_text(endpoint.model_dump_json(), encoding="utf-8")
         except BaseException:
+            self._release_owner()
             self.sock.close()
             raise
         self.thread = Thread(target=self._serve, daemon=True)
         self.thread.start()
+
+    def _release_owner(self) -> None:
+        """Close the owner lock descriptor so a replacement may claim it."""
+        owner = self.owner
+        self.owner = None
+        if owner is not None:
+            close(owner)
 
     def _serve(self) -> None:
         """Read one JSON line per connection and write one JSON line back."""
@@ -160,13 +191,17 @@ class FakeDaemon:
                     )
             served += 1
             if self.stop_after:
+                self._release_owner()
                 self.sock.close()
                 return
 
     def close(self) -> None:
-        """Close the listener and join the serving thread."""
-        self.sock.close()
-        self.thread.join(timeout=5)
+        """Close the listener, release ownership, and join the serving thread."""
+        try:
+            self.sock.close()
+            self.thread.join(timeout=5)
+        finally:
+            self._release_owner()
         if self.thread.is_alive():
             raise AssertionError("fake daemon did not stop")
 
@@ -534,6 +569,57 @@ def test_value_command_starts_missing_daemon(
             spawner.close()
 
 
+def test_a_stale_reused_port_endpoint_is_replaced_without_contacting_the_listener(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A stale endpoint with no owner spawns a daemon without touching its old port."""
+    response = secretsd.Response(ok=True, data=FIRST_VALUE)
+    with temp_endpoint() as path, socket(AF_INET, SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(16)
+        listener.settimeout(0.05)
+        accepted: list[int] = []
+        stopping = Event()
+
+        def answer_stale() -> None:
+            """Accept and close anything that connects to the stale listener."""
+            while not stopping.is_set():
+                try:
+                    connection, _ = listener.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    return
+                with connection:
+                    accepted.append(1)
+
+        thread = Thread(target=answer_stale, daemon=True)
+        thread.start()
+        stale = secretsd.Endpoint(
+            port=listener.getsockname()[1], token="stale-reused-port-token"
+        )
+        path.write_text(stale.model_dump_json(), encoding="utf-8")
+        spawner = SpawningDaemon(response)
+        monkeypatch.setattr(secrets, "_spawn_daemon", spawner)
+        monkeypatch.setattr(secrets, "_SHUTDOWN_TIMEOUT", 0.05, raising=False)
+        try:
+            assert secrets.get_main(FIRST_KEY, path=path) == 0
+            captured = capsys.readouterr()
+            assert captured.out == f"{FIRST_VALUE}\n"
+            assert captured.err == ""
+            assert accepted == [], (
+                "the client must not connect to a listener at a stale port"
+            )
+            assert spawner.addresses == [path]
+            assert spawner.daemons[0].received == [_wire("get", FIRST_KEY, None)]
+        finally:
+            spawner.close()
+            stopping.set()
+            thread.join(timeout=5)
+        assert not thread.is_alive(), "the stale listener thread must stop"
+
+
 def test_locked_daemon_is_replaced_and_request_retried(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -590,6 +676,89 @@ def test_a_locked_daemon_that_never_stops_is_retried_without_a_spawn(
             spawner.close()
     assert captured.out == f"{secrets.PAUSE_LINE}\n"
     assert captured.err == ""
+
+
+def test_a_live_owner_with_an_unreachable_endpoint_is_not_replaced(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A live owner whose endpoint port is closed is waited on, never replaced."""
+    monkeypatch.setattr(secrets, "_SHUTDOWN_TIMEOUT", 0.05, raising=False)
+    starts: list[PathLike[str]] = []
+
+    def spy_spawn(address: PathLike[str]) -> str | None:
+        """Record any spawn attempt and refuse it."""
+        starts.append(address)
+        return "injected spawn refusal"
+
+    with temp_endpoint() as path:
+        stale = secretsd.Endpoint(port=_closed_loopback_port(), token=ENDPOINT_TOKEN)
+        path.write_text(stale.model_dump_json(), encoding="utf-8")
+        owner = secretsd._acquire_owner_lock(
+            path.parent / secretsd._OWNER_LOCK_FILE_NAME
+        )
+        assert owner is not None, "the test must hold the lifetime lock"
+        monkeypatch.setattr(secrets, "_spawn_daemon", spy_spawn)
+        try:
+            assert secrets.get_main(FIRST_KEY, path=path) == 3
+            captured = capsys.readouterr()
+            assert starts == [], "a live owner must not be replaced"
+        finally:
+            close(owner)
+    assert captured.out.startswith(f"{secrets.PAUSE_LINE}\ndaemon at {path} failed: ")
+    assert captured.err == ""
+
+
+def test_wait_until_stopped_ignores_a_stale_reused_port_without_an_owner() -> None:
+    """A live unrelated listener is not a daemon owner, so the wait ends at once."""
+    with temp_endpoint() as path, socket(AF_INET, SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(4)
+        stale = secretsd.Endpoint(port=listener.getsockname()[1], token=ENDPOINT_TOKEN)
+        path.write_text(stale.model_dump_json(), encoding="utf-8")
+        assert secrets._wait_until_stopped(path, timeout=0.05) is True
+
+
+def test_wait_until_stopped_waits_on_the_owner_lock_without_an_endpoint() -> None:
+    """A live owner lock keeps the wait pending even when its endpoint is absent."""
+    with temp_endpoint() as path:
+        owner = secretsd._acquire_owner_lock(
+            path.parent / secretsd._OWNER_LOCK_FILE_NAME
+        )
+        assert owner is not None, "the test must hold the lifetime lock"
+        try:
+            assert secrets._wait_until_stopped(path, timeout=0.05) is False
+        finally:
+            close(owner)
+        assert secrets._wait_until_stopped(path, timeout=0.0) is True
+
+
+def test_wait_until_stopped_returns_once_the_owner_releases_the_lock() -> None:
+    """The wait ends when the live owner closes its owner lock."""
+    with temp_endpoint() as path:
+        owner = secretsd._acquire_owner_lock(
+            path.parent / secretsd._OWNER_LOCK_FILE_NAME
+        )
+        assert owner is not None, "the test must hold the lifetime lock"
+        done = Event()
+        results: list[bool] = []
+
+        def wait() -> None:
+            """Record the wait result and signal completion."""
+            results.append(secrets._wait_until_stopped(path, timeout=5.0))
+            done.set()
+
+        thread = Thread(target=wait, daemon=True)
+        try:
+            thread.start()
+            assert not done.wait(0.1), "the wait must last while the owner lock is held"
+        finally:
+            close(owner)
+        try:
+            assert done.wait(5.0), "the wait must finish once the owner releases"
+            assert results == [True]
+        finally:
+            thread.join(timeout=5)
 
 
 def test_locked_response_exits_four_only_when_retried_request_is_locked(
@@ -660,6 +829,38 @@ def test_fake_daemon_closes_supplied_listener_on_construction_failure(
             listener=listener,
         )
     assert listener.fileno() == -1
+
+
+def test_fake_daemon_holds_the_owner_lock_until_it_closes() -> None:
+    """The fake daemon owns the lifetime lock while serving and releases it on close."""
+    response = secretsd.Response(ok=True, data=FIRST_VALUE)
+    with temp_endpoint() as path:
+        daemon = FakeDaemon(path, response)
+        try:
+            assert secrets._exchange(secretsd.Request(op="status"), path) == response
+            assert _owner_lock_held(path), "a live fake daemon must hold the owner lock"
+        finally:
+            daemon.close()
+        assert not _owner_lock_held(path), (
+            "closing the fake daemon must release the lock"
+        )
+
+
+def test_fake_daemon_stop_after_releases_the_owner_lock() -> None:
+    """A fake daemon that stops after one answer releases the lifetime lock."""
+    response = secretsd.Response(ok=False, error="locked")
+    with temp_endpoint() as path:
+        daemon = FakeDaemon(path, response, stop_after=True)
+        try:
+            assert _owner_lock_held(path), "the fake daemon must start as a live owner"
+            assert secrets._exchange(secretsd.Request(op="status"), path) == response
+            daemon.thread.join(timeout=5)
+            assert not daemon.thread.is_alive(), "a stop-after fake daemon must stop"
+            assert not _owner_lock_held(path), (
+                "a stopped fake daemon must release the owner lock"
+            )
+        finally:
+            daemon.close()
 
 
 def test_exchange_returns_the_daemon_response() -> None:
@@ -902,14 +1103,8 @@ def test_spawn_daemon_returns_child_stderr_when_startup_fails(
             close(child_fd)
         return FakeProcess(3)
 
-    def not_ready(address: PathLike[str]) -> bool:
-        """Report that no daemon answers during startup."""
-        del address
-        return False
-
     with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
-        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
         error = secrets._spawn_daemon(absent)
     assert error == written.strip()
 
@@ -922,26 +1117,27 @@ def test_spawn_daemon_leaves_child_stderr_writable_after_start(
     reader: list[int] = []
     handles: list[IOBase] = []
 
-    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
-        """Keep the stderr descriptor a real child would inherit."""
-        del args
-        stderr_file = kwargs["stderr"]
-        assert isinstance(stderr_file, IOBase)
-        handles.append(stderr_file)
-        child_fd, reader_fd = _child_stderr(stderr_file)
-        child.append(child_fd)
-        if reader_fd is not None:
-            reader.append(reader_fd)
-        return FakeProcess(None)
+    with temp_endpoint("absent") as absent, socket(AF_INET, SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(4)
 
-    def ready(address: PathLike[str]) -> bool:
-        """Report a daemon answering so the start succeeds."""
-        del address
-        return True
+        def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+            """Keep the child stderr descriptor and publish a fresh endpoint."""
+            del args
+            stderr_file = kwargs["stderr"]
+            assert isinstance(stderr_file, IOBase)
+            handles.append(stderr_file)
+            child_fd, reader_fd = _child_stderr(stderr_file)
+            child.append(child_fd)
+            if reader_fd is not None:
+                reader.append(reader_fd)
+            endpoint = secretsd.Endpoint(
+                port=listener.getsockname()[1], token=ENDPOINT_TOKEN
+            )
+            absent.write_text(endpoint.model_dump_json(), encoding="utf-8")
+            return FakeProcess(None)
 
-    with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
-        monkeypatch.setattr(secrets, "_daemon_answers", ready)
         try:
             assert secrets._spawn_daemon(absent) is None
             assert handles[0].closed, "the parent must close its stderr handle"
@@ -978,14 +1174,8 @@ def test_spawn_daemon_deadline_terminates_reaps_and_reports_stderr(
         process.append(child)
         return child
 
-    def not_ready(address: PathLike[str]) -> bool:
-        """Report that no daemon answers during startup."""
-        del address
-        return False
-
     with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
-        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
         monkeypatch.setattr(secrets, "_STARTUP_TIMEOUT", 0.0)
         error = secrets._spawn_daemon(absent)
     assert error == "daemon did not become ready: error: synthetic startup stall"
@@ -1011,14 +1201,8 @@ def test_spawn_daemon_deadline_kills_a_child_that_ignores_terminate(
         process.append(child)
         return child
 
-    def not_ready(address: PathLike[str]) -> bool:
-        """Report that no daemon answers during startup."""
-        del address
-        return False
-
     with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
-        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
         monkeypatch.setattr(secrets, "_STARTUP_TIMEOUT", 0.0)
         error = secrets._spawn_daemon(absent)
     assert error == "daemon did not become ready"
@@ -1045,14 +1229,8 @@ def test_spawn_daemon_reports_the_first_non_empty_stderr_line(
             close(child_fd)
         return FakeProcess(3)
 
-    def not_ready(address: PathLike[str]) -> bool:
-        """Report that no daemon answers during startup."""
-        del address
-        return False
-
     with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
-        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
         error = secrets._spawn_daemon(absent)
     assert error == "first synthetic line"
 
@@ -1074,14 +1252,8 @@ def test_spawn_daemon_decodes_invalid_utf8_stderr_with_replacement(
             close(child_fd)
         return FakeProcess(3)
 
-    def not_ready(address: PathLike[str]) -> bool:
-        """Report that no daemon answers during startup."""
-        del address
-        return False
-
     with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
-        monkeypatch.setattr(secrets, "_daemon_answers", not_ready)
         error = secrets._spawn_daemon(absent)
     assert error == "bad \ufffd startup"
 
@@ -1126,28 +1298,97 @@ def test_spawn_daemon_returns_launch_error_on_one_line(
     assert error == "injected exec failure"
 
 
-def test_spawn_daemon_polls_until_the_endpoint_answers(
+def test_spawn_daemon_polls_until_a_fresh_endpoint_is_published(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A running child is polled until the daemon starts answering."""
-    responses = iter([False, True])
+    """A running child is polled until it publishes a valid endpoint."""
+    sleeps: list[float] = []
 
     def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
         """Return a child that stays running while the daemon starts."""
         return FakeProcess(None)
 
-    def daemon_answers(address: PathLike[str]) -> bool:
-        """Report not ready first and ready after the child poll."""
-        return next(responses)
+    with temp_endpoint("absent") as absent, socket(AF_INET, SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(4)
 
-    def no_sleep(seconds: float) -> None:
-        """Skip the poll delay in this test."""
+        def publish(seconds: float) -> None:
+            """Publish the child's endpoint on the first poll delay."""
+            sleeps.append(seconds)
+            endpoint = secretsd.Endpoint(
+                port=listener.getsockname()[1], token=ENDPOINT_TOKEN
+            )
+            absent.write_text(endpoint.model_dump_json(), encoding="utf-8")
 
-    with temp_endpoint("absent") as absent:
         monkeypatch.setattr(secrets, "Popen", fake_popen)
-        monkeypatch.setattr(secrets, "_daemon_answers", daemon_answers)
-        monkeypatch.setattr(secrets, "sleep", no_sleep)
+        monkeypatch.setattr(secrets, "sleep", publish)
         assert secrets._spawn_daemon(absent) is None
+    assert sleeps == [secrets._POLL_INTERVAL]
+
+
+def test_spawn_daemon_does_not_accept_a_stale_endpoint_answered_by_a_listener(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stale endpoint with a live listener is not readiness for a new daemon."""
+    process: list[FakeProcess] = []
+
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Return a child that stays running without publishing an endpoint."""
+        child = FakeProcess(None)
+        process.append(child)
+        return child
+
+    with temp_endpoint() as path, socket(AF_INET, SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(4)
+        stale = secretsd.Endpoint(port=listener.getsockname()[1], token=ENDPOINT_TOKEN)
+        path.write_text(stale.model_dump_json(), encoding="utf-8")
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_STARTUP_TIMEOUT", 0.0)
+        error = secrets._spawn_daemon(path)
+    assert error == "daemon did not become ready"
+    assert process[0].terminates == 1
+
+
+def test_spawn_daemon_accepts_a_changed_endpoint_after_a_stale_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An endpoint that differs from the pre-spawn snapshot makes the child ready."""
+    stale_port = _closed_loopback_port()
+    fresh_port = _closed_loopback_port()
+
+    with temp_endpoint() as path:
+        stale = secretsd.Endpoint(port=stale_port, token="stale-endpoint-token")
+        path.write_text(stale.model_dump_json(), encoding="utf-8")
+
+        def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+            """Publish a fresh endpoint and keep the child running."""
+            fresh = secretsd.Endpoint(port=fresh_port, token="fresh-endpoint-token")
+            path.write_text(fresh.model_dump_json(), encoding="utf-8")
+            return FakeProcess(None)
+
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_STARTUP_TIMEOUT", 0.0)
+        assert secrets._spawn_daemon(path) is None
+
+
+def test_spawn_daemon_treats_a_corrupt_endpoint_as_no_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A corrupt endpoint before the spawn counts as absent, so a valid one is ready."""
+    port = _closed_loopback_port()
+    with temp_endpoint() as path:
+        path.write_text("{not-json", encoding="utf-8")
+
+        def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+            """Publish a fresh endpoint and keep the child running."""
+            fresh = secretsd.Endpoint(port=port, token=ENDPOINT_TOKEN)
+            path.write_text(fresh.model_dump_json(), encoding="utf-8")
+            return FakeProcess(None)
+
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
+        monkeypatch.setattr(secrets, "_STARTUP_TIMEOUT", 0.0)
+        assert secrets._spawn_daemon(path) is None
 
 
 def test_two_clients_race_to_start_one_daemon(
