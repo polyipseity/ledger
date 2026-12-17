@@ -128,7 +128,6 @@ The table carries UUIDs, the aspects' generic payees, and its own amounts. It ne
 - A second source row that reaches an entry another source row already claimed.
 - An aggregate total that matches no single posting, or matches several payers' shares.
 - An item the source prints in a form no approved translation covers.
-- A reload with no credit behind it, or a credit with no reload.
 - A class no routing row names, or two equally specific sources that disagree about one field.
 - Any other ambiguity in the date, the amount, the payee, or the posting.
 

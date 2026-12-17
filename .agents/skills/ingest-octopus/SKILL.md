@@ -9,7 +9,7 @@ This aspect decides what one row of the card's own history contributes: the paye
 
 ## When to use
 
-An app history, the card's own statement, a screenshot, or an emailed receipt for a purchase, a fare, a shop top-up, or a reload funded from the wallet. A bank alert about the wallet itself is `../ingest-statement/SKILL.md`'s and supplies the reload's credit; this aspect owns what the card side becomes.
+An app history, the card's own statement, a screenshot, or an emailed receipt for a purchase, a fare, a shop top-up, or a reload funded from the wallet. A bank alert about the wallet itself is `../ingest-statement/SKILL.md`'s and supplies the reload's credit — a Direct Debit Authorisation email whose debtor reference begins `OCTOPUS` is one; this aspect owns what the card side becomes.
 
 ## Rules
 
@@ -25,6 +25,7 @@ An app history, the card's own statement, a screenshot, or an emailed receipt fo
 10. **A row does not choose its own keys.** A fare's reward pair is `../ingest-transport/SKILL.md`'s, a receipt's itemization `../ingest-food/SKILL.md`'s, and the keys `../ingest-tags/SKILL.md`'s.
 11. **A reload leg carries no status marker**, and none in `ledger/**` carries one.
 12. **An aggregate the shop charged for several payers is a question.** A row whose total matches no single posting, or matches several people's shares, is not split or applied to one of them by this aspect.
+13. **A pair known from one side is booked with placeholders.** A source that gives only one leg does not stop the pair: write both legs, the known one with its printed fields and the other with the same date and amount on the pair's other accounts, its missing time as `time: ??:??:??`, expected identifiers as width-sized `?` placeholders per `../ingest-payee/SKILL.md` rule 9, and no `duration:` until both times exist. Record one concise line in the workspace's incomplete-pairs note (`../../instructions/workspace.instructions.md`); a later source fills the `?` placeholders as an update and removes the line.
 
 ## Procedure
 
@@ -32,7 +33,7 @@ An app history, the card's own statement, a screenshot, or an emailed receipt fo
 2. Resolve the payee through the mapping, and stop on a missing or undecided one.
 3. Decide purchase or reload: a transfer name, or a wallet-to-card movement, makes it a reload.
 4. Match and update a purchase through `../ingest-statement/SKILL.md`'s order, then hand the block to `../ingest/SKILL.md` for the action decision; the bank of worked blocks is `../ingest/examples.md`.
-5. Find the credit a reload shares, then update or book both legs by rules 4–6.
+5. Find the credit a reload shares, then update or book both legs by rules 4–6 and 13.
 6. Write the `duration:` and the finer time only on the fields the row actually adds.
 7. Report every row as updated, added, unchanged, or stopped, and run the check loop through `../fix-journals/SKILL.md`.
 
@@ -53,7 +54,7 @@ The app printed the transfer name at 11:49:18 and the bank alert carried the cre
 ## Stop and ask
 
 - A merchant name missing from the mapping, or listing several targets the row cannot separate.
-- A reload whose credit cannot be identified: no reference, no bank alert, or more than one candidate within the minute.
+- A reload whose credit cannot be identified: no bank alert, or more than one candidate within the minute.
 - A row whose amount matches an entry while its name points elsewhere, since one of the two is wrong.
 - A card leg with no credit and no wallet balance behind it.
 - A charged total that matches no single posting, or matches several payers' shares.

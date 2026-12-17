@@ -57,6 +57,5 @@ The same row printing 53.00 where the entry holds 35.00 is the correction case: 
 
 - A row with no match, or with several candidates that the amount and the payee do not separate.
 - A change of more than two minutes, or a date.
-- A credit with no reload leg, or a reload leg with no credit, where the other source is missing.
 - A row whose amount disagrees with the entry it otherwise matches, as when the shop split or discounted the charge.
 - A document that prints a wallet or card number in full: the row is identified another way, never by recording it.

@@ -21,7 +21,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 6. **The mapping is looked up, not decrypted.** `bun run secrets list` and `bun run secrets grep <pattern>` read keys while locked. A value lookup auto-starts the daemon, or replaces a locked or expired one after it stops. The daemon decrypts once with the caller's available identity and locks and exits after its bounded window. An unresolved confidential name is a question: the daemon returns the UUID, or the name stays unresolved; the daemon's answer carries the UUID and not the value.
 7. **Identifier order and shape come from `id_mappings.yml`.** Each mapped payee gets a list of acceptable orders plus regex hints, and identifiers sit in parentheses before the payee, never in a tag — a large share of the ledger's headers already carry such a group. `../ingest-tags/SKILL.md` owns the tags.
 8. **A UUID payee that prints identifiers needs its own entry.** The mapping's key is the payee string, so some entries are keyed by a UUID.
-9. **An identifier the mapping expects and the source lacks is written `?`.** The gap stays visible in the payee line instead of shortening the group.
+9. **An identifier the mapping expects and the source lacks is written as one `?` per character of its width, after any known literal prefix, with a lone `?` when the width is unknown.** The gap stays visible in the payee line instead of shortening the group, and an identifier the source prints beyond the expected slots is carried after them.
 10. **A number that identifies the account is not an identifier.** Wallet, card, and bank numbers never enter a payee line or an `id_mappings.yml` key, whatever else `../ingest-statement/SKILL.md` excludes them from; a receipt number and a card number can look alike, and the mapping's regex hints are not licence to record the second.
 11. **The table stays sorted and deduplicated, and a new id mapping is the owner's to confirm.** The aliases ascend by alias, so a new one is inserted at its sorted place rather than appended or grouped under its source; rule 4 forbids an identity alias, rule 2 governs a new one, and an `id_mappings.yml` entry is written only once the owner confirms its order and shape.
 12. **The payee is written exactly as declared.** No branch, region, or terminal code is appended to it, and a name the declaration already carries is not stripped of it.
@@ -31,7 +31,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 1. Take the name as printed, with the row's amount, items, venue, and any identifier.
 2. Decide which authority answers: the SOPS mapping for a confidential name, `payee_mappings.yml` for an alias, a declaration in the preludes for a name already canonical.
 3. Resolve a multi-target alias from the row, and stop where the row does not decide.
-4. Set the identifiers in the order `id_mappings.yml` gives, `?` for a missing one.
+4. Set the identifiers in the order `id_mappings.yml` gives, writing each missing one per rule 9.
 5. Check the payee is declared; anything the table or the preludes lack is rule 2's to settle.
 6. Hand the resolved payee line to `../ingest/SKILL.md`, and run the check loop through `../fix-journals/SKILL.md`; the bank of worked blocks is `../ingest/examples.md`.
 
