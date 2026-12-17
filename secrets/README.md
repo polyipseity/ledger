@@ -4,11 +4,21 @@
 
 `bun run secrets list` and `bun run secrets grep <pattern>` read keys only. They work while locked and never call `sops`.
 
-The owner starts `uv run --locked -m scripts.secrets daemon` with the decryption identity. Value commands go through its socket. It decrypts once, refreshes when the ciphertext changes, and locks after 600 seconds idle or 7200 seconds from start, clearing its in-memory copy.
+The value commands are `bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status`. Any of them auto-starts the daemon when no live daemon owns the lifetime lock. `set` reads the value from one stdin line, never from argv.
 
-`bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status` need the daemon. `set` reads the value from one stdin line, never from argv.
+The daemon decrypts once at start with the identity available to the calling process. It refreshes on a request when the ciphertext changes. After 600 seconds idle or 7200 seconds from start, it clears its values and exits. The next value command then starts a replacement.
 
-A missing socket exits 3, and so does a socket path that holds something other than a socket. An expired or locked daemon exits 4. Both print `Values are unavailable. Pause and wait for the owner to start or restart scripts.secrets daemon.` A socket with no daemon listening follows that line with the path it tried and the OS error, so a client and a daemon started on different paths are visible. A daemon start that refuses because another daemon already owns the socket path exits 3, so a second start never disturbs the one serving. Agents do not retry with their own keys. `list`, `grep`, and `daemon` exit 3 on a mapping they cannot read or parse. A reload failure reports `refresh failed` and exits 1, except after a write, which reports the pair below: a sops refusal or crash, text that is not a mapping, and a vanished or unreadable file all take those paths. A write that does not land reports `write failed` and exits 1. A write reports `write applied, refresh failed` when the change landed and the cache could not be reloaded, and that answer exits 1.
+When a daemon is locked or expired, the next value command waits for it to stop, starts a replacement, and retries its request once. In a race to start a missing daemon, a client whose child loses the startup race continues with the daemon that won.
+
+Value commands reach the daemon at the repo-local endpoint `.cache/ledger/daemon.json` (mode `0600`), inside `.cache/ledger` (mode `0700`), which the daemon creates only after the first decrypt succeeds. The endpoint file carries an ephemeral loopback port on `127.0.0.1` and a random token generated for that daemon start, never mapping values. `.cache` is already gitignored. A short-lived startup lock at `.cache/ledger/daemon.lock` keeps two starts from claiming the same endpoint. A live owner holds the lifetime lock `.cache/ledger/daemon.alive.lock`; when no owner holds it, a stale endpoint is replaced and a reused port is bypassed, so no manual endpoint removal is needed.
+
+Inside the current srt sandbox, auto-start needs the sandbox's decrypt path for `sops` and its key access, plus the existing `allowLocalBinding: true` setting. Another sandbox that denies loopback binding or omits `allowLocalBinding: true` makes the value command exit 3 with the endpoint path and error. Do not change the sandbox allowlist or add a host service. No bypass is planned.
+
+An endpoint path that exists and is not a regular file exits 3. A daemon start that refuses because another daemon owns the lifetime lock `.cache/ledger/daemon.alive.lock` also exits 3, so a second start never disturbs the one serving. A failed start, or a connection that fails after the retry, exits 3; exit 4 remains only when the retried request is still locked. Either failure prints the pause line followed by the endpoint path and error.
+
+A malformed daemon response exits 3 with an `error:` line. Exit 4 prints the pause line alone. Exit codes remain 0 success, 1 daemon refusal, 2 usage, 3 unavailable daemon or I/O failure, and 4 a retried request still locked. Agents do not retry with their own keys.
+
+`list`, `grep`, and `daemon` exit 3 on a mapping they cannot read or parse. A reload failure reports `refresh failed` and exits 1, except after a write, which reports the pair below: a sops refusal or crash, text that is not a mapping, and a vanished or unreadable file all take those paths. A write that does not land reports `write failed` and exits 1. A write reports `write applied, refresh failed` when the change landed and the cache could not be reloaded, and that answer exits 1.
 
 ## Owner steps
 

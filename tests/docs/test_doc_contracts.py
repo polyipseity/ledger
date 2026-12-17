@@ -128,6 +128,7 @@ _PATH_EXEMPT_PREFIXES = (
     "https://",
     "mailto:",
     "scripts/utils/__pycache__/",
+    ".cache/",
     ".agents/workspace/",
 )
 
@@ -814,6 +815,19 @@ def test_runtime_cache_exemption_does_not_exempt_tracked_paths(
     document.write_text(
         "`scripts/utils/__pycache__/cache.cache.json`\n`definitely/missing/file.txt`\n"
     )
+    violations = _path_violations(document)
+    assert len(violations) == 1
+    assert "definitely/missing/file.txt" in violations[0]
+
+
+def test_cache_exemption_does_not_exempt_tracked_paths(
+    tmp_path: PathLike[str],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Let the daemon cache pass while a missing tracked path still fails."""
+    monkeypatch.setattr("tests.docs.test_doc_contracts.REPO_ROOT", Path(tmp_path))
+    document = Path(tmp_path) / "probe.md"
+    document.write_text("`.cache/ledger/daemon.json`\n`definitely/missing/file.txt`\n")
     violations = _path_violations(document)
     assert len(violations) == 1
     assert "definitely/missing/file.txt" in violations[0]

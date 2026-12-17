@@ -3,26 +3,40 @@
 
 Keys are readable without any identity because SOPS leaves YAML keys in
 plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
-call ``sops``. Value-dependent commands speak one JSON line at a time to the
-owner-started daemon in :mod:`scripts.secretsd`; they never hold the decryption
-identity themselves. A missing socket exits 3, and so does a mapping that cannot
-be read or parsed; a locked daemon exits 4. A missing socket, a locked daemon,
-and a mapping that keeps the daemon from starting all print the same pause line,
-which tells the agent to wait for the owner; a missing socket follows it with the
-path it tried and the OS error.
+call ``sops``. Value-dependent commands (``get``, ``reverse``, ``reverse
+--near``, ``set``, ``unset``, and ``status``) speak one JSON line at a time to
+the daemon in :mod:`scripts.secretsd`; they do not decrypt anything themselves.
+When no daemon holds the lifetime owner lock, or the daemon answers ``locked``
+before it stops, a command waits for any old daemon to release the lock, spawns
+a replacement once it has, and retries once. The replacement decrypts once with the caller's available identity and
+clears its values when the daemon's idle or hard window closes. Exit 0 is
+success, 1 a daemon refusal, 2 a usage error, 3 an unavailable daemon or I/O
+failure, and 4 a retried request that is still locked. A malformed response
+exits 3 with an `error:` line, including a malformed retry response. When
+``list`` or ``grep`` cannot read the mapping, it exits 3 with an `error:` line.
+A failed start prints the pause line and the endpoint path with its error,
+exiting 3. A retry that cannot connect prints the same two lines. If a retry
+is still locked, it prints the pause line and exits 4. ``daemon`` prints the
+pause line and an `error:` line, exiting 3, when it cannot serve.
 """
 
+import fcntl
+import os
 import re
-import socket as socket_module
 import sys
 from argparse import ArgumentParser, Namespace
 from collections.abc import Callable, Sequence
-from os import PathLike, fspath
+from contextlib import suppress
+from json import dumps
+from os import PathLike, environ, fspath
 from pathlib import Path
-from socket import SOCK_STREAM, socket
-from subprocess import CalledProcessError, run
-from time import monotonic
-from typing import TextIO, cast
+from socket import AF_INET, SOCK_STREAM, socket
+from subprocess import DEVNULL, CalledProcessError, Popen, TimeoutExpired, run
+from tempfile import TemporaryFile
+from time import monotonic, sleep
+from typing import Protocol, TextIO, cast
+
+from pydantic import ValidationError
 
 from . import secretsd
 from .utils.secret_index import read_keys
@@ -45,14 +59,30 @@ __all__ = (
 """Tracked encrypted mapping, whose keys are readable without an identity."""
 MAPPING_FILE = Path(__file__).resolve().parents[1] / "secrets" / "mappings.yml"
 
+"""Repository root used as the working directory for a spawned daemon."""
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+
 """Exact refusal printed when values are unavailable."""
 PAUSE_LINE = (
-    "Values are unavailable. Pause and wait for the owner to start "
-    "or restart scripts.secrets daemon."
+    "Values are unavailable. Automatic start and retry did not unlock them; "
+    "pause and ask the owner to check the daemon identity, endpoint access, "
+    "and state."
 )
 
-"""Typeshed omits the POSIX-only constant on Windows; this command runs on POSIX."""
-_AF_UNIX = cast(int, vars(socket_module)["AF_UNIX"])
+"""Seconds a client request may spend connecting, sending, or receiving."""
+_CLIENT_TIMEOUT = 30.0
+
+"""Seconds between shutdown, readiness, and spawn checks."""
+_POLL_INTERVAL = 0.05
+
+"""Seconds a client waits for a shutting-down daemon to release ownership."""
+_SHUTDOWN_TIMEOUT = 5.0
+
+"""Seconds a spawned daemon has to start answering."""
+_STARTUP_TIMEOUT = 30.0
+
+"""Seconds a terminated child gets to exit before it is killed."""
+_REAP_TIMEOUT = 5.0
 
 
 def _run_sops(args: list[str], input: str | None = None) -> str:
@@ -127,37 +157,278 @@ def _print_data(data: str | list[str] | None, *, out: TextIO) -> None:
             print(row, file=out)
 
 
+def _load_endpoint(address: PathLike[str]) -> secretsd.Endpoint:
+    """Read the daemon endpoint published at ``address``.
+
+    Raises:
+        OSError: When the endpoint file cannot be read or is not a valid endpoint.
+    """
+    try:
+        text = Path(address).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise OSError("endpoint file is not a valid endpoint") from None
+    try:
+        return secretsd.Endpoint.model_validate_json(text)
+    except ValidationError:
+        raise OSError("endpoint file is not a valid endpoint") from None
+
+
+def _frame(token: str, request: secretsd.Request) -> bytes:
+    """Build one newline-terminated token envelope for ``request``."""
+    frame = dumps(
+        {"token": token, "request": request.model_dump(mode="json")},
+        separators=(",", ":"),
+    )
+    return (frame + "\n").encode("utf-8")
+
+
+def _exchange(request: secretsd.Request, address: PathLike[str]) -> secretsd.Response:
+    """Send one enveloped request to ``address`` and return its response.
+
+    Raises:
+        OSError: When the endpoint cannot be read or the connection fails.
+        ValueError: When the daemon answers with bytes that are not a response.
+    """
+    endpoint = _load_endpoint(address)
+    with socket(AF_INET, SOCK_STREAM) as client:
+        client.settimeout(_CLIENT_TIMEOUT)
+        client.connect(("127.0.0.1", endpoint.port))
+        client.sendall(_frame(endpoint.token, request))
+        raw = b""
+        while not raw.endswith(b"\n"):
+            chunk = client.recv(4096)
+            if not chunk:
+                raise ConnectionError("daemon closed the connection before answering")
+            raw += chunk
+    try:
+        return secretsd.Response.model_validate_json(raw.decode("utf-8"))
+    except ValueError as exc:
+        raise ValueError("daemon sent a malformed response") from exc
+
+
+def _owner_lock_path(address: PathLike[str]) -> Path:
+    """Return the lifetime owner lock path beside the endpoint at ``address``."""
+    return Path(fspath(address)).parent / secretsd._OWNER_LOCK_FILE_NAME
+
+
+def _owner_alive(address: PathLike[str]) -> bool:
+    """Report whether a live daemon holds the lifetime owner lock.
+
+    The lock is opened read-only and tried with a non-blocking exclusive
+    flock: a blocked try means a live owner, a granted lock is unlocked and
+    closed as no owner, and a missing or unopenable lock file means no owner.
+    """
+    flock = cast("Callable[[int, int], None]", vars(fcntl)["flock"])
+    lock_ex = cast(int, vars(fcntl)["LOCK_EX"])
+    lock_nb = cast(int, vars(fcntl)["LOCK_NB"])
+    lock_un = cast(int, vars(fcntl)["LOCK_UN"])
+    try:
+        descriptor = os.open(_owner_lock_path(address), os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        try:
+            flock(descriptor, lock_ex | lock_nb)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+        with suppress(OSError):
+            flock(descriptor, lock_un)
+        return False
+    finally:
+        os.close(descriptor)
+
+
+def _wait_until_stopped(address: PathLike[str], timeout: float | None = None) -> bool:
+    """Wait for a shutting-down daemon to release its lifetime owner lock.
+
+    Returns True when no daemon owns the lifetime lock beside ``address``, and
+    False when an owner still holds it after ``timeout`` seconds, which
+    defaults to ``_SHUTDOWN_TIMEOUT``.
+    """
+    deadline = monotonic() + (_SHUTDOWN_TIMEOUT if timeout is None else timeout)
+    while _owner_alive(address):
+        if monotonic() >= deadline:
+            return False
+        sleep(_POLL_INTERVAL)
+    return True
+
+
+def _first_line(text: str) -> str:
+    """Return the first non-empty stripped line of ``text``, or an empty string."""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
+
+
+class _CapturedStderr(Protocol):
+    """Binary stream surface read back from a child's stderr capture."""
+
+    def seek(self, offset: int, whence: int = 0, /) -> int:
+        """Move the read position and return the new offset."""
+
+    def read(self) -> bytes:
+        """Read the remaining captured bytes."""
+
+
+def _read_stderr(stderr_file: _CapturedStderr) -> str:
+    """Return the first non-empty line captured from the child's stderr."""
+    stderr_file.seek(0)
+    text = stderr_file.read().decode("utf-8", errors="replace")
+    return _first_line(text)
+
+
+def _reap(child: Popen[bytes]) -> None:
+    """Terminate a child, wait briefly, and kill it if it does not exit."""
+    with suppress(OSError):
+        child.terminate()
+    try:
+        child.wait(timeout=_REAP_TIMEOUT)
+    except TimeoutExpired:
+        with suppress(OSError):
+            child.kill()
+        with suppress(OSError, TimeoutExpired):
+            child.wait(timeout=_REAP_TIMEOUT)
+
+
+def _fresh_endpoint_published(
+    address: PathLike[str], previous: secretsd.Endpoint | None
+) -> bool:
+    """Report whether a valid endpoint different from ``previous`` is published.
+
+    An absent or corrupt endpoint before the spawn leaves no ``previous``
+    value, so any valid endpoint is fresh; a valid one must differ.
+    """
+    try:
+        current = _load_endpoint(address)
+    except OSError:
+        return False
+    return previous is None or current != previous
+
+
+def _spawn_daemon(address: PathLike[str]) -> str | None:
+    """Start the daemon module and return None when a fresh endpoint answers.
+
+    The child runs detached from the caller's session with startup stderr
+    written to an unlinked temporary file, so its stderr stays writable after
+    the parent closes its copy. The child is marked detached so it stops writing
+    to that file once it is ready. When a live daemon already owns the lifetime
+    lock and a valid endpoint is published before the spawn, that endpoint is
+    accepted without starting a child, because another client's daemon won the
+    start race. Otherwise readiness requires a valid endpoint that differs from
+    the one present before the spawn, so a pre-existing stale endpoint answered
+    by an unrelated listener is not mistaken for the child. A child that exits
+    after another client's daemon won the bind race leaves that winner's fresh
+    endpoint published, so the client continues with it. A failure returns one
+    line naming the failure instead of raising, so the result is one line or
+    None.
+    """
+    if _owner_alive(address):
+        try:
+            _load_endpoint(address)
+        except OSError:
+            pass
+        else:
+            return None
+    try:
+        previous: secretsd.Endpoint | None = _load_endpoint(address)
+    except OSError:
+        previous = None
+    with TemporaryFile(mode="w+b") as stderr_file:
+        try:
+            child = Popen(
+                [sys.executable, "-m", "scripts.secrets", "daemon"],
+                cwd=fspath(_REPOSITORY_ROOT),
+                stdin=DEVNULL,
+                stdout=DEVNULL,
+                stderr=stderr_file,
+                start_new_session=True,
+                env={**environ, secretsd.DETACHED_ENV: "1"},
+            )
+        except OSError as exc:
+            return _first_line(str(exc)) or "daemon failed to start"
+        deadline = monotonic() + _STARTUP_TIMEOUT
+        while True:
+            if _fresh_endpoint_published(address, previous):
+                return None
+            code = child.poll()
+            if code is not None:
+                if _fresh_endpoint_published(address, previous):
+                    return None
+                stderr = _read_stderr(stderr_file)
+                return stderr or f"daemon exited with status {code}"
+            if monotonic() >= deadline:
+                _reap(child)
+                stderr = _read_stderr(stderr_file)
+                ready = "daemon did not become ready"
+                return f"{ready}: {stderr}" if stderr else ready
+            sleep(_POLL_INTERVAL)
+
+
+def _retry(
+    request: secretsd.Request,
+    address: PathLike[str],
+    stream: TextIO,
+) -> secretsd.Response | None:
+    """Wait for a stopping daemon to release ownership, spawn one, and retry once.
+
+    Returns the retried response, or None after printing a start, connection,
+    or malformed-response failure that exits 3.
+    """
+    if _wait_until_stopped(address):
+        start_error = _spawn_daemon(address)
+        if start_error is not None:
+            print(PAUSE_LINE, file=stream)
+            print(
+                f"daemon at {fspath(address)} failed: {start_error}",
+                file=stream,
+            )
+            return None
+    try:
+        return _exchange(request, address)
+    except ValueError as exc:
+        _print_error(str(exc))
+        return None
+    except OSError as exc:
+        detail = _first_line(str(exc)) or "connection failed"
+        print(PAUSE_LINE, file=stream)
+        print(f"daemon at {fspath(address)} failed: {detail}", file=stream)
+        return None
+
+
 def _send(
     request: secretsd.Request,
     *,
     path: PathLike[str] | None = None,
     out: TextIO | None = None,
 ) -> int:
-    """Send one newline-terminated request and print the daemon's answer.
+    """Send one request, starting or replacing the daemon when needed.
 
-    A failed connection prints the pause line and, below it, the socket path the
-    client tried together with the OS error, so a client and a daemon that
-    disagree about the path are visible instead of guessed at.
+    When no daemon owns the lifetime lock, or a live daemon fails to answer or
+    answers locked, wait for any shutting-down daemon to release ownership,
+    spawn a replacement when no owner remains, and retry once. Exit 0 is
+    success, 1 a daemon refusal, 3 an unavailable daemon or I/O failure, and 4
+    a retried request that is still locked.
     """
     stream = sys.stdout if out is None else out
-    address = secretsd.socket_path() if path is None else path
-    try:
-        with socket(_AF_UNIX, SOCK_STREAM) as client:
-            client.connect(fspath(address))
-            client.sendall((request.model_dump_json() + "\n").encode("utf-8"))
-            raw = b""
-            while not raw.endswith(b"\n"):
-                chunk = client.recv(4096)
-                if not chunk:
-                    raise ConnectionError(
-                        "daemon closed the connection before answering"
-                    )
-                raw += chunk
-    except OSError as exc:
-        print(PAUSE_LINE, file=stream)
-        print(f"daemon at {fspath(address)} failed: {exc}", file=stream)
-        return 3
-    response = secretsd.Response.model_validate_json(raw.decode("utf-8"))
+    address = secretsd.endpoint_path() if path is None else path
+    response: secretsd.Response | None = None
+    if _owner_alive(address):
+        try:
+            response = _exchange(request, address)
+        except ValueError as exc:
+            _print_error(str(exc))
+            return 3
+        except OSError:
+            response = None
+    if response is None or response.error == "locked":
+        retried = _retry(request, address, stream)
+        if retried is None:
+            return 3
+        response = retried
     if response.error == "locked":
         print(PAUSE_LINE, file=stream)
         return 4
@@ -219,8 +490,8 @@ def unset_main(
 def status_main(*, path: PathLike[str] | None = None, out: TextIO | None = None) -> int:
     """Print the daemon's own unlock status.
 
-    An unreachable daemon exits 3 through :func:`_send`, which names the socket
-    path it tried and the OS error beside the pause line.
+    A daemon that cannot be reached or started exits 3 through :func:`_send`,
+    which names the endpoint path it tried and the error beside the pause line.
     """
     return _send(secretsd.Request(op="status"), path=path, out=out)
 
@@ -232,8 +503,8 @@ def daemon_main(
     runner: Callable[..., str] | None = None,
     clock: Callable[[], float] = monotonic,
 ) -> int:
-    """Serve the owner-started daemon until it is stopped."""
-    address = secretsd.socket_path() if path is None else path
+    """Serve the value daemon until it locks and stops."""
+    address = secretsd.endpoint_path() if path is None else path
     source = MAPPING_FILE if file is None else file
     sops_runner = _run_sops if runner is None else runner
     try:
@@ -264,7 +535,7 @@ def parser() -> ArgumentParser:
     unset = subcommands.add_parser("unset", help="remove one key")
     unset.add_argument("key", help="exact UUID key")
     subcommands.add_parser("status", help="print the daemon's status")
-    subcommands.add_parser("daemon", help="owner-run: serve decrypted values")
+    subcommands.add_parser("daemon", help="serve decrypted values")
     return command_parser
 
 

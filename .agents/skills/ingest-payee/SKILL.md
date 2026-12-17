@@ -18,7 +18,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 3. **A value is a list, and two targets are a question.** An alias may list two payees (`餐飲 / 會所` → `A-1 Bakery`, `Saizeriya`), so the row's amount, its items, and its venue select between them — the table cannot. Where they do not, the row stops.
 4. **An alias equal to its only target is not listed**, because adding one would hide that the name already resolves.
 5. **A confidential merchant becomes its UUID.** [secrets/mappings.yml](../../../secrets/README.md) holds the UUID-to-name pairs, and the journal, the report, and the commit message carry the UUID alone, with the name never written beside it. Many of the preludes' `payee` lines are UUIDs, and one UUID is reused across every header that merchant appears in.
-6. **The mapping is looked up, not decrypted.** `bun run secrets list` and `bun run secrets grep <pattern>` read keys while locked; a value lookup needs the daemon the owner starts. An unresolved confidential name is a question: the daemon returns the UUID, or the name stays unresolved; the daemon's answer carries the UUID and not the value.
+6. **The mapping is looked up, not decrypted.** `bun run secrets list` and `bun run secrets grep <pattern>` read keys while locked. A value lookup auto-starts the daemon, or replaces a locked or expired one after it stops. The daemon decrypts once with the caller's available identity and locks and exits after its bounded window. An unresolved confidential name is a question: the daemon returns the UUID, or the name stays unresolved; the daemon's answer carries the UUID and not the value.
 7. **Identifier order and shape come from `id_mappings.yml`.** Each mapped payee gets a list of acceptable orders plus regex hints, and identifiers sit in parentheses before the payee, never in a tag — a large share of the ledger's headers already carry such a group. `../ingest-tags/SKILL.md` owns the tags.
 8. **A UUID payee that prints identifiers needs its own entry.** The mapping's key is the payee string, so some entries are keyed by a UUID.
 9. **An identifier the mapping expects and the source lacks is written `?`.** The gap stays visible in the payee line instead of shortening the group.
@@ -51,4 +51,4 @@ The printed name is a confidential merchant, so the payee is its UUID and the id
 - An alias listing several targets that the row's amount, items, and venue do not separate.
 - An identifier whose order or shape no `id_mappings.yml` entry gives.
 - A name that could be personal, and so belongs behind a UUID, against one that could be a trading name.
-- A mapping whose resolution would need a value command while the owner's daemon is locked.
+- A mapping whose resolution would need a value command that cannot reach or start the daemon, or that still reports locked after replacement.
