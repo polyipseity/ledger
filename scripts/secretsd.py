@@ -25,6 +25,7 @@ from stat import S_ISREG
 from subprocess import CalledProcessError
 from tempfile import mkstemp
 from threading import Event, Lock, Thread
+from time import sleep
 from types import TracebackType
 from typing import Literal, Protocol, Self, cast, override
 
@@ -58,6 +59,12 @@ _LOCK_FILE_NAME = "daemon.lock"
 
 """Name of the lifetime owner lock file held by a serving daemon."""
 _OWNER_LOCK_FILE_NAME = "daemon.alive.lock"
+
+"""Attempts to acquire the owner lock despite a concurrent liveness probe."""
+_OWNER_LOCK_ATTEMPTS = 20
+
+"""Seconds between owner lock attempts while a concurrent probe holds it."""
+_OWNER_LOCK_RETRY_INTERVAL = 0.005
 
 """Seconds a connection has to deliver its request line before it is closed."""
 _READ_TIMEOUT = 5.0
@@ -235,6 +242,9 @@ def _startup_lock(lock_file: Path) -> Iterator[None]:
 def _acquire_owner_lock(lock_file: Path) -> int | None:
     """Hold a non-blocking exclusive owner flock for the daemon lifetime.
 
+    A client liveness probe briefly takes the same lock, so a blocked try is
+    retried at a short interval a bounded number of times before refusing.
+
     Returns:
         The open lock descriptor, or None when another daemon owns the lock.
     """
@@ -243,14 +253,19 @@ def _acquire_owner_lock(lock_file: Path) -> int | None:
     lock_nb = cast(int, vars(fcntl)["LOCK_NB"])
     descriptor = os.open(lock_file, os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        flock(descriptor, lock_ex | lock_nb)
-    except BlockingIOError:
-        os.close(descriptor)
-        return None
+        for attempt in range(_OWNER_LOCK_ATTEMPTS):
+            try:
+                flock(descriptor, lock_ex | lock_nb)
+            except BlockingIOError:
+                if attempt + 1 < _OWNER_LOCK_ATTEMPTS:
+                    sleep(_OWNER_LOCK_RETRY_INTERVAL)
+                continue
+            return descriptor
     except BaseException:
         os.close(descriptor)
         raise
-    return descriptor
+    os.close(descriptor)
+    return None
 
 
 def _write_endpoint(path: Path, endpoint: Endpoint) -> None:
@@ -435,18 +450,31 @@ def _remove_endpoint(endpoint_file: Path, endpoint: Endpoint) -> None:
 
 
 def _release_endpoint(endpoint_file: Path, endpoint: Endpoint, owner: int) -> None:
-    """Remove this daemon's endpoint and close its owner fd, ignoring a gone directory."""
+    """Remove this daemon's endpoint and close its owner fd under the startup lock.
+
+    Endpoint removal and the owner close both happen while the startup lock is
+    held, so a competing start never observes an endpoint-less owner still
+    alive. A vanished endpoint directory makes acquiring the startup lock raise
+    an OSError; no endpoint remains to remove then, so the owner fd still closes
+    and a clean exit stays clean. A failed owner close propagates after the
+    fallback close attempt.
+    """
     owner_closed = False
+    lock = _startup_lock(endpoint_file.parent / _LOCK_FILE_NAME)
     try:
         try:
-            with (
-                suppress(OSError),
-                _startup_lock(endpoint_file.parent / _LOCK_FILE_NAME),
-            ):
+            lock.__enter__()
+        except OSError:
+            # A vanished endpoint directory leaves no endpoint to remove; the
+            # outer finally still closes the owner fd so a clean exit stays clean.
+            pass
+        else:
+            try:
                 _remove_endpoint_unlocked(endpoint_file, endpoint)
-        finally:
-            os.close(owner)
-            owner_closed = True
+                os.close(owner)
+                owner_closed = True
+            finally:
+                lock.__exit__(None, None, None)
     finally:
         if not owner_closed:
             with suppress(OSError):

@@ -173,7 +173,7 @@ class FakeDaemon:
         while served < self.count:
             try:
                 connection, _ = self.sock.accept()
-            # macOS aborts a pending accept when an early client disconnect closes first.
+            # macOS aborts a pending accept when a client disconnects before the accept returns.
             except ConnectionAbortedError:
                 continue
             with connection:
@@ -1414,6 +1414,26 @@ def test_spawn_daemon_treats_a_corrupt_endpoint_as_no_snapshot(
         monkeypatch.setattr(secrets, "Popen", fake_popen)
         monkeypatch.setattr(secrets, "_STARTUP_TIMEOUT", 0.0)
         assert secrets._spawn_daemon(path) is None
+
+
+def test_spawn_daemon_accepts_a_live_owners_valid_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An endpoint owned by a live daemon at spawn entry needs no child process."""
+    response = secretsd.Response(ok=True, data=FIRST_VALUE)
+
+    def forbidden_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Fail the test if a spawn tries to start a child."""
+        raise AssertionError("a live owner's endpoint must not spawn a child")
+
+    with temp_endpoint() as path:
+        daemon = FakeDaemon(path, response)
+        try:
+            monkeypatch.setattr(secrets, "Popen", forbidden_popen)
+            assert secrets._spawn_daemon(path) is None
+            assert secrets._exchange(secretsd.Request(op="status"), path) == response
+        finally:
+            daemon.close()
 
 
 def test_two_clients_race_to_start_one_daemon(

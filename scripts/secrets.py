@@ -315,14 +315,24 @@ def _spawn_daemon(address: PathLike[str]) -> str | None:
     The child runs detached from the caller's session with startup stderr
     written to an unlinked temporary file, so its stderr stays writable after
     the parent closes its copy. The child is marked detached so it stops writing
-    to that file once it is ready. Readiness requires a valid endpoint that
-    differs from the one present before the spawn, so a pre-existing stale
-    endpoint answered by an unrelated listener is not mistaken for the child. A
-    child that exits after another client's daemon won the bind race leaves
-    that winner's fresh endpoint published, so the client continues with it. A
-    failure returns one line naming the failure instead of raising, so the
-    result is one line or None.
+    to that file once it is ready. When a live daemon already owns the lifetime
+    lock and a valid endpoint is published before the spawn, that endpoint is
+    accepted without starting a child, because another client's daemon won the
+    start race. Otherwise readiness requires a valid endpoint that differs from
+    the one present before the spawn, so a pre-existing stale endpoint answered
+    by an unrelated listener is not mistaken for the child. A child that exits
+    after another client's daemon won the bind race leaves that winner's fresh
+    endpoint published, so the client continues with it. A failure returns one
+    line naming the failure instead of raising, so the result is one line or
+    None.
     """
+    if _owner_alive(address):
+        try:
+            _load_endpoint(address)
+        except OSError:
+            pass
+        else:
+            return None
     try:
         previous: secretsd.Endpoint | None = _load_endpoint(address)
     except OSError:

@@ -1108,6 +1108,105 @@ def test_endpoint_removal_waits_for_the_startup_lock(
     assert not path.exists(), "removal must unlink the endpoint once unlocked"
 
 
+def test_release_endpoint_closes_the_owner_while_holding_the_startup_lock(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner fd closes while the startup lock is still held."""
+    path = Path(tmp_path) / "daemon.json"
+    endpoint = secretsd.Endpoint(port=12345, token="release-lock-token")
+    path.write_text(endpoint.model_dump_json(), encoding="utf-8")
+    owner = secretsd._acquire_owner_lock(Path(tmp_path) / "owner.lock")
+    assert owner is not None, "the test must open a synthetic owner fd"
+    real_startup_lock = secretsd._startup_lock
+    lock_state = {"inside": False}
+
+    @contextmanager
+    def tracking_startup_lock(lock_file: Path) -> Iterator[None]:
+        """Record whether the startup lock is held during the block."""
+        with real_startup_lock(lock_file):
+            lock_state["inside"] = True
+            try:
+                yield
+            finally:
+                lock_state["inside"] = False
+
+    real_close = secretsd.os.close
+    closes: list[tuple[int, bool]] = []
+
+    def recording_close(descriptor: int) -> None:
+        """Record the owner close and whether the startup lock was held."""
+        if descriptor == owner:
+            closes.append((descriptor, lock_state["inside"]))
+        real_close(descriptor)
+
+    monkeypatch.setattr(secretsd, "_startup_lock", tracking_startup_lock)
+    monkeypatch.setattr(secretsd.os, "close", recording_close)
+    secretsd._release_endpoint(path, endpoint, owner)
+    assert closes == [(owner, True)], (
+        "the owner fd must close before the startup lock is released"
+    )
+    assert lock_state["inside"] is False, "release must let go of the startup lock"
+    assert not path.exists(), "release must remove its own endpoint"
+
+
+def test_release_endpoint_propagates_an_owner_close_failure_and_retries_the_close(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed owner close propagates after the fallback close releases the fd."""
+    path = Path(tmp_path) / "daemon.json"
+    endpoint = secretsd.Endpoint(port=12345, token="release-failure-token")
+    path.write_text(endpoint.model_dump_json(), encoding="utf-8")
+    owner = secretsd._acquire_owner_lock(Path(tmp_path) / "owner.lock")
+    assert owner is not None, "the test must open a synthetic owner fd"
+    real_close = secretsd.os.close
+    attempts: list[int] = []
+
+    def flaky_close(descriptor: int) -> None:
+        """Fail the first owner close, then delegate to the real close."""
+        if descriptor == owner:
+            attempts.append(descriptor)
+            if len(attempts) == 1:
+                raise OSError("injected owner close failure")
+        real_close(descriptor)
+
+    monkeypatch.setattr(secretsd.os, "close", flaky_close)
+    with pytest.raises(OSError, match="injected owner close failure"):
+        secretsd._release_endpoint(path, endpoint, owner)
+    assert attempts == [owner, owner], "the fallback close must retry the owner fd"
+    assert not path.exists(), "release must still remove its own endpoint"
+    with pytest.raises(OSError):
+        secretsd.os.fstat(owner)
+
+
+def test_acquire_owner_lock_retries_past_a_concurrent_probe(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lock held briefly by a client probe is retried before refusing."""
+    lock_file = Path(tmp_path) / secretsd._OWNER_LOCK_FILE_NAME
+    held = secretsd._acquire_owner_lock(lock_file)
+    assert held is not None, "the test must hold the owner lock"
+    held_fd: int = held
+    sleeps: list[float] = []
+
+    def release_on_first_sleep(interval: float) -> None:
+        """Release the held lock on the first retry delay."""
+        sleeps.append(interval)
+        if len(sleeps) == 1:
+            close(held_fd)
+
+    monkeypatch.setattr(secretsd, "sleep", release_on_first_sleep, raising=False)
+    acquired: int | None = None
+    try:
+        acquired = secretsd._acquire_owner_lock(lock_file)
+        assert acquired is not None, "a probe-held lock must be retried, not refused"
+        assert sleeps == [secretsd._OWNER_LOCK_RETRY_INTERVAL]
+    finally:
+        if not sleeps:
+            close(held_fd)
+        if acquired is not None:
+            close(acquired)
+
+
 def test_a_corrupt_endpoint_is_replaced_by_the_next_start(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
