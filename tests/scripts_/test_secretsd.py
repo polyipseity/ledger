@@ -176,7 +176,14 @@ class DaemonHarness:
     ) -> None:
         """Start ``secretsd.serve`` against a fresh loopback endpoint file."""
         servers: list[secretsd._TcpServer] = []
+        published: list[secretsd.Endpoint] = []
         real_server = secretsd._TCPServer
+        real_write_endpoint = secretsd._write_endpoint
+
+        def record_write_endpoint(path: Path, endpoint: secretsd.Endpoint) -> None:
+            """Write the endpoint and record what the new daemon published."""
+            real_write_endpoint(path, endpoint)
+            published.append(endpoint)
 
         class RecordingServer:
             """Wrap a real TCP server so the harness can stop it later."""
@@ -230,6 +237,7 @@ class DaemonHarness:
             return RecordingServer(server_address, handler)
 
         monkeypatch.setattr(secretsd, "_TCPServer", factory)
+        monkeypatch.setattr(secretsd, "_write_endpoint", record_write_endpoint)
         self.path = Path(path)
         self.errors = []
 
@@ -253,16 +261,12 @@ class DaemonHarness:
         deadline = monotonic() + 5
         endpoint: secretsd.Endpoint | None = None
         while monotonic() < deadline:
-            if servers and self.path.is_file():
-                try:
-                    endpoint = secretsd.Endpoint.model_validate_json(
-                        self.path.read_text(encoding="utf-8")
-                    )
-                except (OSError, ValueError):
-                    endpoint = None
-                if endpoint is not None:
+            if servers and published:
+                endpoint = published[0]
+                if endpoint.port == servers[0].server_address[1]:
                     break
-            if not self.thread.is_alive() and not servers:
+                endpoint = None
+            if not self.thread.is_alive():
                 break
             sleep(0.005)
         if not servers or endpoint is None:
@@ -815,6 +819,7 @@ def test_endpoint_path_ignores_environment_directories(
         env={**environ, **environment},
         capture_output=True,
         check=False,
+        timeout=5,
     )
     assert completed.returncode == 0, completed.stderr.decode("utf-8", "replace")
     assert completed.stdout.decode("utf-8").strip() == fspath(expected), (
@@ -915,6 +920,11 @@ def test_a_refused_start_creates_no_endpoint_directory(
     assert not path.parent.exists(), "a failed decrypt must leave no directory behind"
 
 
+def test_detached_env_constant_names_the_literal() -> None:
+    """The detached daemon environment flag keeps its literal contract name."""
+    assert secretsd.DETACHED_ENV == "LEDGER_SECRETS_DETACHED"
+
+
 @pytest.mark.parametrize(
     ("detached", "expected"),
     [
@@ -942,9 +952,9 @@ def test_stderr_redirects_only_for_a_detached_daemon(
         published.append(path.is_file())
 
     if detached is None:
-        monkeypatch.delenv("LEDGER_SECRETS_DETACHED", raising=False)
+        monkeypatch.delenv(secretsd.DETACHED_ENV, raising=False)
     else:
-        monkeypatch.setenv("LEDGER_SECRETS_DETACHED", detached)
+        monkeypatch.setenv(secretsd.DETACHED_ENV, detached)
     monkeypatch.setattr(secretsd, "_detach_stderr", record_detach, raising=False)
     daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
     try:
@@ -969,6 +979,7 @@ def test_detached_stderr_writes_are_discarded() -> None:
         cwd=fspath(repository),
         capture_output=True,
         check=False,
+        timeout=5,
     )
     assert completed.returncode == 0
     assert completed.stderr == b""

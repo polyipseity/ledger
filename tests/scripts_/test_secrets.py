@@ -6,6 +6,7 @@ values. Nothing here decrypts real data, encrypts real data, or inspects
 """
 
 import sys
+import traceback
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -120,12 +121,18 @@ class FakeDaemon:
         self.token = ENDPOINT_TOKEN
         self.received = []
         self.sock = listener if listener is not None else socket(AF_INET, SOCK_STREAM)
-        self.sock.bind(("127.0.0.1", 0))
-        self.sock.listen(
-            max(count, 16)
-        )  # probes and retried requests queue before accept
-        endpoint = secretsd.Endpoint(port=self.sock.getsockname()[1], token=self.token)
-        self.path.write_text(endpoint.model_dump_json(), encoding="utf-8")
+        try:
+            self.sock.bind(("127.0.0.1", 0))
+            self.sock.listen(
+                max(count, 16)
+            )  # probes and retried requests queue before accept
+            endpoint = secretsd.Endpoint(
+                port=self.sock.getsockname()[1], token=self.token
+            )
+            self.path.write_text(endpoint.model_dump_json(), encoding="utf-8")
+        except BaseException:
+            self.sock.close()
+            raise
         self.thread = Thread(target=self._serve, daemon=True)
         self.thread.start()
 
@@ -452,47 +459,47 @@ def test_status_main_prints_daemon_status(
 
 
 @pytest.mark.parametrize(
-    ("argv", "stdin_text", "response", "expected_output", "expected_request"),
+    ("argv", "stdin_text", "response_data", "expected_output", "expected_request"),
     [
         (
-            ["get", FIRST_KEY],
+            ("get", FIRST_KEY),
             None,
-            secretsd.Response(ok=True, data=FIRST_VALUE),
+            FIRST_VALUE,
             f"{FIRST_VALUE}\n",
             _wire("get", FIRST_KEY, None),
         ),
         (
-            ["reverse", FIRST_VALUE],
+            ("reverse", FIRST_VALUE),
             None,
-            secretsd.Response(ok=True, data=[FIRST_KEY, SECOND_KEY]),
+            (FIRST_KEY, SECOND_KEY),
             f"{FIRST_KEY}\n{SECOND_KEY}\n",
             _wire("reverse", None, FIRST_VALUE),
         ),
         (
-            ["reverse", FIRST_VALUE, "--near"],
+            ("reverse", FIRST_VALUE, "--near"),
             None,
-            secretsd.Response(ok=True, data=["row", "total 12 shown 10"]),
+            ("row", "total 12 shown 10"),
             "row\ntotal 12 shown 10\n",
             _wire("reverse_near", None, FIRST_VALUE),
         ),
         (
-            ["set", FIRST_KEY],
+            ("set", FIRST_KEY),
             "new-value\n",
-            secretsd.Response(ok=True),
+            None,
             "",
             _wire("set", FIRST_KEY, "new-value"),
         ),
         (
-            ["unset", FIRST_KEY],
+            ("unset", FIRST_KEY),
             None,
-            secretsd.Response(ok=True),
+            None,
             "",
             _wire("unset", FIRST_KEY, None),
         ),
         (
-            ["status"],
+            ("status",),
             None,
-            secretsd.Response(ok=True, data="unlocked"),
+            "unlocked",
             "unlocked\n",
             _wire("status", None, None),
         ),
@@ -501,13 +508,15 @@ def test_status_main_prints_daemon_status(
 def test_value_command_starts_missing_daemon(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    argv: list[str],
+    argv: tuple[str, ...],
     stdin_text: str | None,
-    response: secretsd.Response,
+    response_data: str | tuple[str, ...] | None,
     expected_output: str,
     expected_request: bytes,
 ) -> None:
     """Every value command starts a missing daemon and then succeeds."""
+    data = list(response_data) if isinstance(response_data, tuple) else response_data
+    response = secretsd.Response(ok=True, data=data)
     with temp_endpoint() as path:
         spawner = SpawningDaemon(response)
         monkeypatch.setattr(secrets, "_spawn_daemon", spawner)
@@ -622,8 +631,6 @@ def test_fake_daemon_retries_after_an_aborted_accept(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A liveness-probe abort retries accept instead of ending the fake daemon."""
-    monkeypatch.setattr(secrets, "_CLIENT_TIMEOUT", 0.2)
-    monkeypatch.setattr(secrets, "_SHUTDOWN_TIMEOUT", 0.05)
     response = secretsd.Response(ok=True, data=FIRST_VALUE)
     listener = AbortingListener()
     with temp_endpoint() as path:
@@ -638,6 +645,21 @@ def test_fake_daemon_retries_after_an_aborted_accept(
             assert daemon.received == [_wire("get", FIRST_KEY, None)]
         finally:
             daemon.close()
+
+
+def test_fake_daemon_closes_supplied_listener_on_construction_failure(
+    tmp_path: PathLike[str],
+) -> None:
+    """A fake daemon that cannot publish its endpoint closes its listener."""
+    listener = AbortingListener()
+    missing = Path(tmp_path) / "missing" / "daemon.json"
+    with pytest.raises(OSError):
+        FakeDaemon(
+            missing,
+            secretsd.Response(ok=True, data=FIRST_VALUE),
+            listener=listener,
+        )
+    assert listener.fileno() == -1
 
 
 def test_exchange_returns_the_daemon_response() -> None:
@@ -727,19 +749,54 @@ def test_a_malformed_retry_response_exits_three(
 def test_a_multiline_spawn_error_is_emitted_on_one_line(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A spawner error with newlines still prints the pause line and one failure line."""
+    """A child that writes two stderr lines still prints the pause line and one failure line."""
 
-    def failing_spawn(address: PathLike[str]) -> str | None:
-        """Return a two-line diagnostic from the spawner."""
-        del address
-        return "first synthetic line\nsecond line"
+    def fake_popen(args: list[str], **kwargs: object) -> FakeProcess:
+        """Write two lines to the child's stderr and exit with status 3."""
+        del args
+        child_fd, reader_fd = _child_stderr(kwargs["stderr"])
+        try:
+            write(child_fd, b"first synthetic line\nsecond line\n")
+        finally:
+            if reader_fd is not None:
+                close(reader_fd)
+            close(child_fd)
+        return FakeProcess(3)
 
     with temp_endpoint("absent") as absent:
-        monkeypatch.setattr(secrets, "_spawn_daemon", failing_spawn)
+        monkeypatch.setattr(secrets, "Popen", fake_popen)
         assert secrets.get_main(FIRST_KEY, path=absent) == 3
         captured = capsys.readouterr()
-    _assert_unreachable(captured.out, absent, "first synthetic line")
+    assert captured.out == (
+        f"{secrets.PAUSE_LINE}\ndaemon at {absent} failed: first synthetic line\n"
+    )
     assert captured.err == ""
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        pytest.param(
+            b'{"token": "synthetic-endpoint-token", "port": 1',
+            id="malformed-json",
+        ),
+        pytest.param(
+            b'{"token": "synthetic-endpoint-token", "port": 1}\xff',
+            id="invalid-utf8",
+        ),
+    ],
+)
+def test_load_endpoint_hides_the_endpoint_document_from_tracebacks(
+    document: bytes, tmp_path: PathLike[str]
+) -> None:
+    """A rejected endpoint file raises OSError with no cause carrying its document."""
+    path = Path(tmp_path) / "daemon.json"
+    path.write_bytes(document)
+    with pytest.raises(OSError) as caught:
+        secrets._load_endpoint(path)
+    assert caught.value.__cause__ is None
+    rendered = "".join(traceback.format_exception(caught.value))
+    assert ENDPOINT_TOKEN not in rendered
 
 
 def test_a_malformed_endpoint_never_prints_its_token(
@@ -758,7 +815,9 @@ def test_a_malformed_endpoint_never_prints_its_token(
         monkeypatch.setattr(secrets, "_spawn_daemon", fake_spawn)
         assert secrets.get_main(FIRST_KEY, path=path) == 3
         captured = capsys.readouterr()
-    assert captured.out.startswith(f"{secrets.PAUSE_LINE}\n")
+    assert captured.out == (
+        f"{secrets.PAUSE_LINE}\ndaemon at {path} failed: endpoint file is not a valid endpoint\n"
+    )
     assert captured.err == ""
     assert leaked not in captured.out
     assert leaked not in captured.err

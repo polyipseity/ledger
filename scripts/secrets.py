@@ -85,9 +85,6 @@ _STARTUP_TIMEOUT = 30.0
 """Seconds a terminated child gets to exit before it is killed."""
 _REAP_TIMEOUT = 5.0
 
-"""Environment flag marking a spawned daemon's stderr as a detached temp file."""
-_DETACHED_ENV = "LEDGER_SECRETS_DETACHED"
-
 
 def _run_sops(args: list[str], input: str | None = None) -> str:
     """Run sops with UTF-8 text streams and return its stdout."""
@@ -169,12 +166,12 @@ def _load_endpoint(address: PathLike[str]) -> secretsd.Endpoint:
     """
     try:
         text = Path(address).read_text(encoding="utf-8")
-    except UnicodeDecodeError as exc:
-        raise OSError("endpoint file is not a valid endpoint") from exc
+    except UnicodeDecodeError:
+        raise OSError("endpoint file is not a valid endpoint") from None
     try:
         return secretsd.Endpoint.model_validate_json(text)
-    except ValidationError as exc:
-        raise OSError("endpoint file is not a valid endpoint") from exc
+    except ValidationError:
+        raise OSError("endpoint file is not a valid endpoint") from None
 
 
 def _frame(token: str, request: secretsd.Request) -> bytes:
@@ -290,8 +287,8 @@ def _spawn_daemon(address: PathLike[str]) -> str | None:
     the parent closes its copy. The child is marked detached so it stops writing
     to that file once it is ready. A child that exits after another client's
     daemon won the bind race leaves the endpoint answering, so the client
-    continues with that winner. Any failure returns a one-line error string
-    instead of raising.
+    continues with that winner. A failure returns one line naming the failure
+    instead of raising, so the result is one line or None.
     """
     with TemporaryFile(mode="w+b") as stderr_file:
         try:
@@ -302,7 +299,7 @@ def _spawn_daemon(address: PathLike[str]) -> str | None:
                 stdout=DEVNULL,
                 stderr=stderr_file,
                 start_new_session=True,
-                env={**environ, _DETACHED_ENV: "1"},
+                env={**environ, secretsd.DETACHED_ENV: "1"},
             )
         except OSError as exc:
             return _first_line(str(exc)) or "daemon failed to start"
@@ -339,7 +336,7 @@ def _retry(
         if start_error is not None:
             print(PAUSE_LINE, file=stream)
             print(
-                f"daemon at {fspath(address)} failed: {_first_line(start_error)}",
+                f"daemon at {fspath(address)} failed: {start_error}",
                 file=stream,
             )
             return None
