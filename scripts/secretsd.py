@@ -19,8 +19,7 @@ from dataclasses import dataclass
 from json import dumps
 from os import PathLike, fspath
 from pathlib import Path
-from secrets import token_hex
-from socket import AF_INET, SOCK_STREAM, socket
+from secrets import compare_digest, token_hex
 from socketserver import BaseRequestHandler
 from stat import S_ISREG
 from subprocess import CalledProcessError
@@ -35,6 +34,7 @@ from .utils.secret_index import near_matches
 
 """Public symbols exported by this module."""
 __all__ = (
+    "DETACHED_ENV",
     "Endpoint",
     "InvalidKey",
     "Request",
@@ -56,11 +56,11 @@ _LOOPBACK = "127.0.0.1"
 """Name of the startup lock file kept beside the endpoint file."""
 _LOCK_FILE_NAME = "daemon.lock"
 
+"""Name of the lifetime owner lock file held by a serving daemon."""
+_OWNER_LOCK_FILE_NAME = "daemon.alive.lock"
+
 """Seconds a connection has to deliver its request line before it is closed."""
 _READ_TIMEOUT = 5.0
-
-"""Seconds a startup probe waits to learn whether another daemon answers."""
-_PROBE_TIMEOUT = 1.0
 
 """Seconds between proactive checks for the idle and hard windows."""
 _EXPIRY_INTERVAL = 1.0
@@ -75,7 +75,7 @@ _UUID_PATTERN = re.compile(
 _REFRESH_FAILED = "refresh failed"
 
 """Environment flag telling a spawned daemon its stderr is a detached temp file."""
-_DETACHED_ENV = "LEDGER_SECRETS_DETACHED"
+DETACHED_ENV: str = "LEDGER_SECRETS_DETACHED"
 
 
 class InvalidKey(ValueError):
@@ -217,17 +217,6 @@ def _refuse_non_regular(path: Path) -> None:
         raise OSError(f"{path} exists and is not a regular file")
 
 
-def _endpoint_is_live(endpoint: Endpoint) -> bool:
-    """Return True when something accepts a TCP connection at the endpoint's port."""
-    with socket(AF_INET, SOCK_STREAM) as probe:
-        probe.settimeout(_PROBE_TIMEOUT)
-        try:
-            probe.connect((_LOOPBACK, endpoint.port))
-        except OSError:
-            return False
-    return True
-
-
 @contextmanager
 def _startup_lock(lock_file: Path) -> Iterator[None]:
     """Hold an exclusive startup flock so one daemon claims the endpoint."""
@@ -241,6 +230,27 @@ def _startup_lock(lock_file: Path) -> Iterator[None]:
             yield
         finally:
             flock(handle.fileno(), lock_un)
+
+
+def _acquire_owner_lock(lock_file: Path) -> int | None:
+    """Hold a non-blocking exclusive owner flock for the daemon lifetime.
+
+    Returns:
+        The open lock descriptor, or None when another daemon owns the lock.
+    """
+    flock = cast("Callable[[int, int], None]", vars(fcntl)["flock"])
+    lock_ex = cast(int, vars(fcntl)["LOCK_EX"])
+    lock_nb = cast(int, vars(fcntl)["LOCK_NB"])
+    descriptor = os.open(lock_file, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        flock(descriptor, lock_ex | lock_nb)
+    except BlockingIOError:
+        os.close(descriptor)
+        return None
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
 
 
 def _write_endpoint(path: Path, endpoint: Endpoint) -> None:
@@ -377,32 +387,36 @@ def _dispatch(
 
 def _claim_server(
     endpoint_file: Path, handler: type[BaseRequestHandler]
-) -> tuple[_TcpServer, Endpoint]:
-    """Bind a loopback server and publish its endpoint under the startup lock.
+) -> tuple[_TcpServer, Endpoint, int]:
+    """Bind a loopback server, publish its endpoint, and hold the owner lock.
 
     Raises:
-        OSError: When another daemon answers at the recorded endpoint or the
-            endpoint path is not a regular file.
+        OSError: When another daemon owns the lifetime lock or the endpoint
+            path is not a regular file.
     """
     directory = endpoint_file.parent
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     directory.chmod(0o700)
     with _startup_lock(directory / _LOCK_FILE_NAME):
         _refuse_non_regular(endpoint_file)
-        existing = _read_endpoint(endpoint_file)
-        if existing is not None and _endpoint_is_live(existing):
+        owner = _acquire_owner_lock(directory / _OWNER_LOCK_FILE_NAME)
+        if owner is None:
             raise OSError("another daemon is already running")
-        server = _TCPServer((_LOOPBACK, 0), handler)
         try:
-            endpoint = Endpoint(port=server.server_address[1], token=token_hex(32))
-            _write_endpoint(endpoint_file, endpoint)
+            server = _TCPServer((_LOOPBACK, 0), handler)
+            try:
+                endpoint = Endpoint(port=server.server_address[1], token=token_hex(32))
+                _write_endpoint(endpoint_file, endpoint)
+            except BaseException:
+                server.server_close()
+                raise
         except BaseException:
-            server.server_close()
+            os.close(owner)
             raise
-        return server, endpoint
+        return server, endpoint, owner
 
 
-def _remove_endpoint(endpoint_file: Path, endpoint: Endpoint) -> None:
+def _remove_endpoint_unlocked(endpoint_file: Path, endpoint: Endpoint) -> None:
     """Remove the endpoint file only while it still names this daemon."""
     try:
         current = _read_endpoint(endpoint_file)
@@ -412,6 +426,59 @@ def _remove_endpoint(endpoint_file: Path, endpoint: Endpoint) -> None:
         return
     with suppress(OSError):
         endpoint_file.unlink()
+
+
+def _remove_endpoint(endpoint_file: Path, endpoint: Endpoint) -> None:
+    """Remove the endpoint file under the startup lock while it names this daemon."""
+    with _startup_lock(endpoint_file.parent / _LOCK_FILE_NAME):
+        _remove_endpoint_unlocked(endpoint_file, endpoint)
+
+
+def _release_endpoint(endpoint_file: Path, endpoint: Endpoint, owner: int) -> None:
+    """Remove this daemon's endpoint and close its owner fd under the startup lock."""
+    owner_closed = False
+    try:
+        with _startup_lock(endpoint_file.parent / _LOCK_FILE_NAME):
+            try:
+                _remove_endpoint_unlocked(endpoint_file, endpoint)
+            finally:
+                os.close(owner)
+                owner_closed = True
+    finally:
+        if not owner_closed:
+            with suppress(OSError):
+                os.close(owner)
+
+
+class _Shutdown:
+    """Run a server stop callback at most once after shutdown is requested."""
+
+    _target: Callable[[], None]
+    _lock: Lock
+    _event: Event
+
+    def __init__(self, target: Callable[[], None]) -> None:
+        """Store the stop callback and begin with shutdown unrequested."""
+        self._target = target
+        self._lock = Lock()
+        self._event = Event()
+
+    def request(self) -> None:
+        """Run the stop callback once in a daemon thread."""
+        with self._lock:
+            if self._event.is_set():
+                return
+            self._event.set()
+        Thread(target=self._target, daemon=True).start()
+
+    def stop(self) -> None:
+        """Record shutdown without running the callback or waiting for it."""
+        with self._lock:
+            self._event.set()
+
+    def wait(self, timeout: float) -> bool:
+        """Wait up to ``timeout`` seconds for shutdown to be requested or stopped."""
+        return self._event.wait(timeout)
 
 
 def _detach_stderr() -> None:
@@ -436,8 +503,10 @@ def serve(
     """Decrypt once, then serve bounded reads and owner-mediated writes.
 
     The endpoint directory is created only after the decrypt succeeds, so a
-    refused start leaves no directory behind. A live endpoint is refused under
-    the startup lock instead of being replaced.
+    refused start leaves no directory behind. Startup is serialized by
+    ``daemon.lock``, and a serving daemon holds ``daemon.alive.lock`` for its
+    lifetime, so a competing start refuses while an owner lives. Detached
+    stderr is redirected to the null device after publication.
     """
     file_name = fspath(file)
     endpoint_file = Path(fspath(path))
@@ -452,8 +521,6 @@ def serve(
     )
 
     state_lock = Lock()
-    stopping = Event()
-    stop_lock = Lock()
     server_token = ""
 
     class Handler(BaseRequestHandler):
@@ -478,7 +545,9 @@ def serve(
             except ValueError:
                 response = Response(ok=False, error="bad request")
             else:
-                if envelope.token != server_token:
+                if not compare_digest(
+                    envelope.token.encode("utf-8"), server_token.encode("ascii")
+                ):
                     response = Response(ok=False, error="unauthorized")
                 else:
                     request = envelope.request
@@ -504,33 +573,26 @@ def serve(
             except OSError:
                 pass
             if should_stop:
-                request_shutdown()
+                shutdown.request()
 
-    server, endpoint = _claim_server(endpoint_file, Handler)
+    server, endpoint, owner = _claim_server(endpoint_file, Handler)
     server_token = endpoint.token
+    shutdown = _Shutdown(server.shutdown)
     try:
         with server:
-            if os.environ.get(_DETACHED_ENV) == "1":
+            if os.environ.get(DETACHED_ENV) == "1":
                 _detach_stderr()
-
-            def request_shutdown() -> None:
-                """Stop the server from a daemon thread so serve_forever never deadlocks."""
-                with stop_lock:
-                    if stopping.is_set():
-                        return
-                    stopping.set()
-                Thread(target=server.shutdown, daemon=True).start()
 
             def watch_expiry() -> None:
                 """Clear the values and stop the server once an idle or hard window closes."""
-                while not stopping.wait(_EXPIRY_INTERVAL):
+                while not shutdown.wait(_EXPIRY_INTERVAL):
                     now = clock()
                     with state_lock:
                         if not _expired(state, now, idle, hard):
                             continue
                         state.locked = True
                         state.values.clear()
-                    request_shutdown()
+                    shutdown.request()
                     return
 
             watch = Thread(target=watch_expiry, daemon=True)
@@ -538,8 +600,7 @@ def serve(
             try:
                 server.serve_forever()
             finally:
-                with stop_lock:
-                    stopping.set()
+                shutdown.stop()
                 watch.join()
     finally:
-        _remove_endpoint(endpoint_file, endpoint)
+        _release_endpoint(endpoint_file, endpoint, owner)

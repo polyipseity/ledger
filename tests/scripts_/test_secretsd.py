@@ -1018,6 +1018,78 @@ def test_a_stale_endpoint_is_replaced_by_the_next_start(
         daemon.close()
 
 
+def test_a_stale_endpoint_with_a_reused_port_is_replaced(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stale endpoint whose port now belongs to another listener is replaced."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    path = Path(tmp_path) / "cache" / "ledger" / "daemon.json"
+    path.parent.mkdir(parents=True)
+    with socket(AF_INET, SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        reused_port = listener.getsockname()[1]
+        stale = secretsd.Endpoint(port=reused_port, token="reused-port-token")
+        path.write_text(stale.model_dump_json(), encoding="utf-8")
+        daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+        try:
+            status = daemon.request(secretsd.Request(op="status"))
+            assert status.ok is True, "the daemon must serve its own endpoint"
+            assert daemon.endpoint != stale, "the stale endpoint must be replaced"
+            published = secretsd.Endpoint.model_validate_json(
+                path.read_text(encoding="utf-8")
+            )
+            assert published == daemon.endpoint, (
+                "the published endpoint must belong to the new daemon"
+            )
+        finally:
+            daemon.close()
+
+
+def test_endpoint_removal_waits_for_the_startup_lock(
+    tmp_path: PathLike[str],
+) -> None:
+    """Removing an endpoint waits until the startup lock is released."""
+    path = Path(tmp_path) / "daemon.json"
+    endpoint = secretsd.Endpoint(port=12345, token="removal-token")
+    path.write_text(endpoint.model_dump_json(), encoding="utf-8")
+    held = Event()
+    release = Event()
+
+    def hold() -> None:
+        """Hold the startup lock until the test releases it."""
+        with secretsd._startup_lock(path.parent / secretsd._LOCK_FILE_NAME):
+            held.set()
+            release.wait(timeout=5.0)
+
+    holder = Thread(target=hold, daemon=True)
+    remover = Thread(
+        target=secretsd._remove_endpoint,
+        args=(path, endpoint),
+        daemon=True,
+    )
+    holder.start()
+    try:
+        assert held.wait(timeout=5.0), "the test must acquire the startup lock"
+        remover.start()
+        deadline = monotonic() + 0.2
+        while remover.is_alive() and monotonic() < deadline:
+            sleep(0.005)
+        assert path.exists(), "removal must wait while the startup lock is held"
+        assert remover.is_alive(), "removal must still be waiting for the lock"
+    finally:
+        release.set()
+    holder.join(timeout=5.0)
+    remover.join(timeout=5.0)
+    assert not holder.is_alive(), "the lock holder must stop"
+    assert not remover.is_alive(), "the remover must finish after the lock is free"
+    assert not path.exists(), "removal must unlink the endpoint once unlocked"
+
+
 def test_a_corrupt_endpoint_is_replaced_by_the_next_start(
     tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1062,7 +1134,32 @@ def test_clean_shutdown_removes_its_endpoint(
     assert not path.exists(), "clean shutdown must remove its own endpoint"
 
 
-@pytest.mark.parametrize("changed", ["token", "port"])
+def test_shutdown_request_runs_once() -> None:
+    """A second shutdown request does not run the callback again."""
+    done = Event()
+    calls = 0
+
+    def target() -> None:
+        """Count the callback run and signal completion."""
+        nonlocal calls
+        calls += 1
+        done.set()
+
+    shutdown = secretsd._Shutdown(target)
+    shutdown.request()
+    shutdown.request()
+    assert done.wait(timeout=5.0), "the shutdown callback must run"
+    assert calls == 1, "the shutdown callback must run once"
+    assert shutdown.wait(0) is True, "shutdown must be observable after request"
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        pytest.param("token", id="token"),
+        pytest.param("port", id="port"),
+    ],
+)
 def test_shutdown_keeps_a_replacement_daemons_endpoint(
     changed: str,
     tmp_path: PathLike[str],
@@ -1081,9 +1178,11 @@ def test_shutdown_keeps_a_replacement_daemons_endpoint(
         replacement = secretsd.Endpoint(
             port=daemon.endpoint.port, token="replacement-token"
         )
-    else:
+    elif changed == "port":
         other_port = 1 if daemon.endpoint.port != 1 else 2
         replacement = secretsd.Endpoint(port=other_port, token=daemon.endpoint.token)
+    else:
+        raise AssertionError("unknown replacement field")
     try:
         path.write_text(replacement.model_dump_json(), encoding="utf-8")
     finally:
@@ -1189,6 +1288,40 @@ def test_a_second_daemon_refuses_a_running_endpoint(
         assert status.ok is True, "the running daemon must keep serving"
 
 
+def test_a_live_daemon_is_refused_even_when_its_endpoint_port_is_unreachable(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A live owner lock refuses a second daemon without probing its endpoint port."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    refusals: list[OSError] = []
+
+    def start_again(path: Path) -> None:
+        """Run a second daemon on ``path`` and keep the refusal it raises."""
+        try:
+            secretsd.serve(path=path, file=file, runner=runner, clock=clock)
+        except OSError as exc:
+            refusals.append(exc)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        with socket(AF_INET, SOCK_STREAM) as closed:
+            closed.bind(("127.0.0.1", 0))
+            closed_port = closed.getsockname()[1]
+        unreachable = secretsd.Endpoint(port=closed_port, token="unreachable-token")
+        daemon.path.write_text(unreachable.model_dump_json(), encoding="utf-8")
+        second = Thread(target=start_again, args=(daemon.path,), daemon=True)
+        second.start()
+        second.join(timeout=5)
+        assert not second.is_alive(), "the second daemon must stop instead of serving"
+        assert len(refusals) == 1, "the second daemon must raise exactly once"
+        assert str(refusals[0]) == "another daemon is already running"
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the original daemon must keep serving"
+
+
 def test_two_simultaneous_daemons_leave_one_live_endpoint(
     tmp_path: PathLike[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -1200,14 +1333,17 @@ def test_two_simultaneous_daemons_leave_one_live_endpoint(
     utime(file, ns=(BASE_MTIME, BASE_MTIME))
     clock = Clock(0.0)
     path = Path(tmp_path) / "daemon.json"
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE})
     barrier = Barrier(2)
     outcomes: list[str] = []
+    real_claim = secretsd._claim_server
 
-    def runner(args: list[str], input: str | None = None) -> str:
-        """Hold both startups until each has decrypted, then serve the mapping."""
-        del args, input
+    def synchronized_claim(
+        endpoint_file: Path, handler: type[BaseRequestHandler]
+    ) -> tuple[secretsd._TcpServer, secretsd.Endpoint, int]:
+        """Hold both startups at claim time before calling the real claim."""
         barrier.wait(timeout=5.0)
-        return dumps({FIRST_KEY: FIRST_VALUE})
+        return real_claim(endpoint_file, handler)
 
     def start() -> None:
         """Run one daemon to completion, recording whether it served or refused."""
@@ -1226,6 +1362,7 @@ def test_two_simultaneous_daemons_leave_one_live_endpoint(
             outcomes.append("served")
 
     monkeypatch.setattr(secretsd, "_EXPIRY_INTERVAL", 0.01)
+    monkeypatch.setattr(secretsd, "_claim_server", synchronized_claim)
     threads = [Thread(target=start, daemon=True) for _ in range(2)]
     for thread in threads:
         thread.start()
@@ -1378,6 +1515,36 @@ def test_a_wrong_token_is_unauthorized_without_leaking_a_token(
         assert status.ok is True, "the daemon must keep serving after a wrong token"
     captured = capsys.readouterr()
     assert captured.err == "", "a wrong token must not print a traceback"
+
+
+def test_wrong_token_with_non_ascii_is_unauthorized(
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A non-ASCII wrong token is refused as unauthorized rather than raising."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    wrong = "wrong-token-\u00e9"
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        response = daemon.exchange(_envelope(wrong, secretsd.Request(op="status")))
+        assert response.ok is False, "a non-ASCII wrong token must not succeed"
+        assert response.error == "unauthorized", (
+            "a non-ASCII wrong token must be unauthorized"
+        )
+        assert wrong not in response.model_dump_json(), (
+            "the presented token must not be echoed"
+        )
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, (
+            "the daemon must keep serving after a non-ASCII wrong token"
+        )
+    captured = capsys.readouterr()
+    assert captured.err == "", "a non-ASCII wrong token must not print a traceback"
 
 
 def test_a_client_disconnect_after_a_request_is_quiet(
