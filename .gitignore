@@ -469,4 +469,5 @@ vite.config.ts.timestamp-*
 
 # self {
 /.agents/workspace/
+/.cache/
 # }
