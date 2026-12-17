@@ -7,7 +7,7 @@ value; responses are checked through the daemon's JSON line protocol.
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from json import dumps
+from json import dumps, loads
 from os import PathLike, environ, fspath, utime
 from pathlib import Path
 from socket import AF_INET, SOCK_STREAM, socket
@@ -115,7 +115,15 @@ class RecordingRunner:
         """Record the invocation, apply a write, and return the document."""
         self.calls.append((list(args), input))
         if args[1] == "set":
-            self.document[args[3][2:-2]] = input or ""
+            if input is None:
+                raise AssertionError("sops set expects a JSON string on stdin")
+            try:
+                decoded = loads(input)
+            except ValueError as exc:
+                raise AssertionError("sops set stdin is not valid JSON") from exc
+            if not isinstance(decoded, str):
+                raise AssertionError("sops set stdin must decode to a JSON string")
+            self.document[args[3][2:-2]] = decoded
         elif args[1] == "unset":
             del self.document[args[3][2:-2]]
         return dumps(self.document, sort_keys=True)
@@ -642,8 +650,8 @@ def test_set_writes_with_stdin_then_refreshes(
                 f'["{FIRST_KEY}"]',
                 "--value-stdin",
             ],
-            NEW_VALUE,
-        ), "set should pass the key path and the value on stdin"
+            dumps(NEW_VALUE),
+        ), "set should pass the key path and the JSON-encoded value on stdin"
         assert runner.calls[2][0] == [
             "sops",
             "--decrypt",
@@ -654,6 +662,36 @@ def test_set_writes_with_stdin_then_refreshes(
 
         after = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
         assert after.data == NEW_VALUE, "get after set should return the new value"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("", id="empty"),
+        pytest.param('say "hi" \\ bye', id="quotes-and-backslash"),
+    ],
+)
+def test_set_sends_json_encoded_stdin_for_special_values(
+    value: str,
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A set JSON-encodes empty and metacharacter values and reads them back."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        written = daemon.request(secretsd.Request(op="set", key=FIRST_KEY, value=value))
+        assert written.ok is True, "set should succeed"
+        stdin = runner.calls[1][1]
+        assert stdin is not None, "set must pass a value on stdin"
+        assert loads(stdin) == value, "stdin must be JSON that decodes to the value"
+        after = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert after.ok is True, "get after set should succeed"
+        assert after.data == value, "get after set should return the value unchanged"
 
 
 def test_unset_removes_the_key_then_refreshes(

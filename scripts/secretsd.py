@@ -16,6 +16,7 @@ import socketserver
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from json import dumps
 from os import PathLike, fspath
 from pathlib import Path
 from secrets import token_hex
@@ -353,7 +354,7 @@ def _dispatch(
         try:
             runner(
                 ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
-                input=request.value,
+                input=dumps(request.value),
             )
         except (CalledProcessError, OSError):
             return Response(ok=False, error="write failed")
