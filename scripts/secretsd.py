@@ -435,10 +435,10 @@ def _remove_endpoint(endpoint_file: Path, endpoint: Endpoint) -> None:
 
 
 def _release_endpoint(endpoint_file: Path, endpoint: Endpoint, owner: int) -> None:
-    """Remove this daemon's endpoint and close its owner fd under the startup lock."""
+    """Remove this daemon's endpoint and close its owner fd, ignoring a gone directory."""
     owner_closed = False
     try:
-        with _startup_lock(endpoint_file.parent / _LOCK_FILE_NAME):
+        with suppress(OSError), _startup_lock(endpoint_file.parent / _LOCK_FILE_NAME):
             try:
                 _remove_endpoint_unlocked(endpoint_file, endpoint)
             finally:
@@ -576,9 +576,9 @@ def serve(
                 shutdown.request()
 
     server, endpoint, owner = _claim_server(endpoint_file, Handler)
-    server_token = endpoint.token
-    shutdown = _Shutdown(server.shutdown)
     try:
+        server_token = endpoint.token
+        shutdown = _Shutdown(server.shutdown)
         with server:
             if os.environ.get(DETACHED_ENV) == "1":
                 _detach_stderr()

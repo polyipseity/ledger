@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from json import dumps, loads
-from os import PathLike, environ, fspath, utime
+from os import PathLike, close, environ, fspath, utime
 from pathlib import Path
 from socket import AF_INET, SOCK_STREAM, socket
 from socketserver import BaseRequestHandler
@@ -161,6 +161,7 @@ class DaemonHarness:
     endpoint: secretsd.Endpoint
     thread: Thread
     server: secretsd._TcpServer
+    errors: list[BaseException]
 
     def __init__(
         self,
@@ -230,18 +231,24 @@ class DaemonHarness:
 
         monkeypatch.setattr(secretsd, "_TCPServer", factory)
         self.path = Path(path)
-        self.thread = Thread(
-            target=secretsd.serve,
-            kwargs={
-                "path": path,
-                "file": file,
-                "runner": runner,
-                "clock": clock,
-                "idle": idle,
-                "hard": hard,
-            },
-            daemon=True,
-        )
+        self.errors = []
+
+        def run_daemon() -> None:
+            """Run the daemon and record any exception that escapes it."""
+            try:
+                secretsd.serve(
+                    path=path,
+                    file=file,
+                    runner=runner,
+                    clock=clock,
+                    idle=idle,
+                    hard=hard,
+                )
+            except BaseException as exc:
+                self.errors.append(exc)
+                raise
+
+        self.thread = Thread(target=run_daemon, daemon=True)
         self.thread.start()
         deadline = monotonic() + 5
         endpoint: secretsd.Endpoint | None = None
@@ -1132,6 +1139,57 @@ def test_clean_shutdown_removes_its_endpoint(
     finally:
         daemon.close()
     assert not path.exists(), "clean shutdown must remove its own endpoint"
+
+
+def test_a_clean_exit_succeeds_when_the_endpoint_directory_vanished(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clean exit still closes the owner fd after its endpoint directory vanishes."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+    path = Path(tmp_path) / "cache" / "ledger" / "daemon.json"
+    renamed = Path(tmp_path) / "vanished"
+    daemon = DaemonHarness(monkeypatch, path, file, runner, clock)
+    try:
+        status = daemon.request(secretsd.Request(op="status"))
+        assert status.ok is True, "the daemon must serve before its directory vanishes"
+        daemon.path.parent.rename(renamed)
+    finally:
+        daemon.close()
+    assert daemon.errors == [], (
+        "a vanished endpoint directory must not fail clean daemon exit"
+    )
+    owner = secretsd._acquire_owner_lock(renamed / secretsd._OWNER_LOCK_FILE_NAME)
+    assert owner is not None, "cleanup must close the owner lock fd"
+    close(owner)
+
+
+def test_a_failure_after_claim_releases_the_endpoint_and_owner_lock(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An exception after claiming the endpoint still releases ownership."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE})
+    path = Path(tmp_path) / "daemon.json"
+
+    def fail_shutdown(target: Callable[[], None]) -> secretsd._Shutdown:
+        """Raise instead of constructing the shutdown controller."""
+        del target
+        raise RuntimeError("injected shutdown failure")
+
+    monkeypatch.setattr(secretsd, "_Shutdown", fail_shutdown)
+    with pytest.raises(RuntimeError, match="injected shutdown failure"):
+        secretsd.serve(path=path, file=file, runner=runner, clock=clock)
+    assert not path.exists(), "the claimed endpoint must be released"
+    owner = secretsd._acquire_owner_lock(path.parent / secretsd._OWNER_LOCK_FILE_NAME)
+    assert owner is not None, "the owner lock fd must be closed after the failure"
+    close(owner)
 
 
 def test_shutdown_request_runs_once() -> None:
