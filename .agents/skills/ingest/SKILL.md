@@ -5,12 +5,13 @@ description: Ingest financial source material (receipt, invoice, email, statemen
 
 # ingest
 
-This skill takes one piece of outside material and settles what it becomes in the journal: which entries its claims match, which of four actions each claim takes, and what the run reports. It owns intake, matching, the action decision, the batching rule, the unrouted-source and later-document rules, the workspace, and the validation gate. The accounting shape and the decision rules for one class of transaction belong to the fourteen aspect skills beside it, reached through the routing table rather than restated here. Journal syntax is `../../instructions/transaction-format.instructions.md`'s, editing rules are `../../instructions/editing-guidelines.instructions.md`'s, and the command surface is `../../../AGENTS.md`'s.
+This skill takes one piece of outside material and settles what it becomes in the journal: which entries its claims match, which of four actions each claim takes, and what the run reports. It owns intake, matching, the action decision, the batching rule, the unrouted-source and later-document rules, the workspace, and the validation gate. The accounting shape and the decision rules for one class of transaction belong to the fifteen aspect skills beside it, reached through the routing table rather than restated here. Journal syntax is `../../instructions/transaction-format.instructions.md`'s, editing rules are `../../instructions/editing-guidelines.instructions.md`'s, and the command surface is `../../../AGENTS.md`'s.
 
 ## Inputs and claims
 
 Take these fields off the source before anything is written, and note for each whether the source printed it or left it out: the date; the time and the precision it is printed at; the signed amount and its commodity; the payer or payee exactly as printed; the line items; every printed identifier; and the channel the row came through — the app, statement, alert, email, or page that produced it.
 
+- **The payment method and any printed payment number join those fields.** Take both from the source as printed and note when the source omits one.
 - **One source row is one claim**, and the claim is only what those fields hold. `../ingest-import/SKILL.md` turns an export, an email, or a history into claims; a row carrying two movements is two claims.
 - **Transcribe printed characters exactly.** A character you cannot see is not normalised into one you can, a truncated name is not completed, and a field the source omits stays absent and is reported; a plausible guess is the same defect as an invented value.
 - **A claim carries no accounting.** Accounts, payees, tags, and postings are an aspect skill's to add, and a status marker is `../../instructions/transaction-format.instructions.md`'s to define.
@@ -54,6 +55,7 @@ Two equally specific sources that disagree stop the row. Each applied correction
 | the source or the claim carries | the aspect to read |
 | --- | --- |
 | food, drink, dining, or a receipt with item lines | `../ingest-food/SKILL.md` |
+| a receipt with a tender, payment method, or printed payment number whose paying account is not supplied by a statement | `../ingest-payer/SKILL.md` |
 | a fare, toll, transit payment, or its reward accrual | `../ingest-transport/SKILL.md` |
 | a loan, an IOU, a shared bill, or a settlement | `../ingest-lending/SKILL.md` |
 | a second commodity, an exchange, or a points redemption | `../ingest-currency/SKILL.md` |
@@ -68,7 +70,7 @@ Two equally specific sources that disagree stop the row. Each applied correction
 | a photo, PDF, screenshot, or the OCR text taken from one | `../ingest-attachments/SKILL.md` |
 | an existing entry to delete | `../ingest-remove/SKILL.md` |
 
-Read this file, then exactly the aspects the route names — a photographed receipt routes twice, `../ingest-attachments/SKILL.md` for the page and `../ingest-food/SKILL.md` for its lines, and a wallet statement row routes twice as well, `../ingest-statement/SKILL.md` for the credit and `../ingest-octopus/SKILL.md` for the card leg — and never every aspect at once. A rule that holds for one class of transaction belongs in that aspect, not here.
+Read this file, then exactly the aspects the route names: a photographed receipt routes three ways, `../ingest-attachments/SKILL.md` for the page, `../ingest-food/SKILL.md` when item lines exist, and `../ingest-payer/SKILL.md` when a tender prints. A wallet statement row routes twice as well, `../ingest-statement/SKILL.md` for the credit and `../ingest-octopus/SKILL.md` for the card leg. Never read every aspect at once. A rule that holds for one class of transaction belongs in that aspect, not here.
 
 ## A source no aspect covers
 

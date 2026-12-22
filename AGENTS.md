@@ -42,7 +42,7 @@ The boundary tool is `scripts/clopen.py`, and it holds two commands. `close` is 
 
 ## Skills
 
-Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, and treat its stop-and-ask list as binding rather than guessing. `ingest` routes to the fourteen `ingest-*` aspects, one per class of transaction.
+Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, and treat its stop-and-ask list as binding rather than guessing. `ingest` routes to the fifteen `ingest-*` aspects, one per class of transaction.
 
 - `add-payee` — register a payee, or its confidential UUID, in the prelude in strict lexicographic order.
 - `fix-journals` — turn one failing journal check into the smallest edit that makes it pass.
@@ -55,6 +55,7 @@ Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, an
 - `ingest-lending` — loans, repayments, and shared bills, including the three friend-sharing shapes.
 - `ingest-octopus` — card rows: the mandatory payee mapping, the reload pair, and updating an entry without rewriting it.
 - `ingest-payee` — resolving a printed name to a declared payee, its UUID mask, and the identifiers ahead of it.
+- `ingest-payer`: whether a receipt's payer is the owner and which account settles it.
 - `ingest-platform` — a platform sale's gross, fee, and net, and the payout that empties the balance.
 - `ingest-remove` — removing a wrong entry: its evidence, the balances that depend on it, and the report that restores it.
 - `ingest-statement` — matching a statement row to an entry that exists: the match order and the rows that stop the batch.
