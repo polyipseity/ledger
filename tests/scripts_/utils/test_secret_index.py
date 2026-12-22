@@ -86,12 +86,13 @@ def test_near_match_threshold_at_each_length(
     length: int, required: int, percentage: int
 ) -> None:
     """A needle matches only once the shared run reaches its required length."""
+    key = "11111111-1111-1111-1111-111111111111"
     needle = "a" * length
     below = "a" * (required - 1) + "z" * max(0, 6 - (required - 1))
     at = "a" * required + "z" * max(0, 6 - required)
-    assert secret_index.near_matches(needle, {"key": below}) == ((), 0)
-    expected = ((("key", percentage, len(at)),), 1) if length >= 6 else ((), 0)
-    assert secret_index.near_matches(needle, {"key": at}) == expected
+    assert secret_index.near_matches(needle, {key: below}) == ((), 0)
+    expected = (((key, percentage, len(at)),), 1) if length >= 6 else ((), 0)
+    assert secret_index.near_matches(needle, {key: at}) == expected
 
 
 def test_near_matches_accept_six_character_needle() -> None:
@@ -140,8 +141,10 @@ def test_near_matches_include_six_character_value() -> None:
 
 def test_near_match_percentage_floors() -> None:
     """A seven-of-eight match reports 87, never a rounded-up 88."""
-    assert secret_index.near_matches("abcdefgh", {"key": "abcdefgz"}) == (
-        (("key", 87, 8),),
+    assert secret_index.near_matches(
+        "abcdefgh", {"11111111-1111-1111-1111-111111111111": "abcdefgz"}
+    ) == (
+        (("11111111-1111-1111-1111-111111111111", 87, 8),),
         1,
     )
 
@@ -217,6 +220,7 @@ def test_suffix_matches_returns_literal_suffix_keys_in_mapping_order() -> None:
         "33333333-3333-3333-3333-333333333333": "ENC[one-value]",
         "11111111-1111-1111-1111-111111111111": "ENC[two-value]",
         "22222222-2222-2222-2222-222222222222": "value-ENC[three]",
+        "44444444-4444-4444-4444-444444444444": "ENC[value]x",
     }
     assert secret_index.suffix_matches("value]", values) == (
         "33333333-3333-3333-3333-333333333333",

@@ -44,7 +44,7 @@ Journals name payees and accounts by UUID placeholder. Each placeholder resolves
 
 `bun run secrets list` and `bun run secrets grep <pattern>` read keys without any identity. The value commands are `bun run secrets get <key>`, `reverse`, `reverse --near <value>`, `reverse --prefix <value>`, `reverse --suffix <value>`, `set`, `unset`, and `status`, and any of them auto-starts the daemon when no live daemon owns the lifetime lock.
 
-Give only one of `--near`, `--prefix`, or `--suffix`. Prefix and suffix matching are literal and need at least 4 characters. For multiple matches, like exact `reverse`, they return every matching key in mapping order, without scores or a cap. They print UUID keys only, one per line. Near matching scores from 6 characters and still skips values under 6. No lookup normalizes a mask.
+Give only one of `--near`, `--prefix`, or `--suffix`. Prefix and suffix matching are literal and need at least 4 characters; a shorter needle returns no keys. For multiple matches, like exact `reverse`, they return every matching key in mapping order, without scores or a cap. They print UUID keys only, one per line. Near matching scores from 6 characters and still skips values under 6. No lookup normalizes a mask.
 
 The daemon decrypts once at start with the identity available to the calling process. It refreshes on a request when the ciphertext changes. After 600 seconds idle or 7200 seconds from start, it clears its values and exits. When a daemon is locked or expired, the next value command waits for it to stop, starts a replacement, and retries its request once.
 

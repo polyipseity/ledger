@@ -469,19 +469,46 @@ def test_reverse_prefix_and_suffix_print_keys_only_one_per_line(
 
 
 @pytest.mark.parametrize(
-    ("near", "prefix", "suffix"),
+    ("op", "needle", "prefix", "suffix"),
     [
-        pytest.param(True, True, False, id="near-prefix"),
-        pytest.param(True, False, True, id="near-suffix"),
-        pytest.param(False, True, True, id="prefix-suffix"),
+        pytest.param("reverse_prefix", "alp", True, False, id="prefix"),
+        pytest.param("reverse_suffix", "001", False, True, id="suffix"),
+    ],
+)
+def test_reverse_main_short_edge_needle_sends_literal_value_and_prints_nothing(
+    op: Literal["reverse_prefix", "reverse_suffix"],
+    needle: str,
+    prefix: bool,
+    suffix: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The CLI sends a literal short needle and prints the daemon's empty result."""
+    response = secretsd.Response(ok=True, data=[])
+    with fake_daemon(monkeypatch, response) as daemon:
+        assert secrets.reverse_main(needle, prefix=prefix, suffix=suffix) == 0
+        printed = capsys.readouterr().out
+    assert daemon.received == [_wire(op, None, needle)]
+    assert printed == ""
+
+
+@pytest.mark.parametrize(
+    ("near", "prefix", "suffix", "pair"),
+    [
+        pytest.param(True, True, False, "near, prefix", id="near-prefix"),
+        pytest.param(True, False, True, "near, suffix", id="near-suffix"),
+        pytest.param(False, True, True, "prefix, suffix", id="prefix-suffix"),
     ],
 )
 def test_reverse_main_rejects_more_than_one_mode(
-    near: bool, prefix: bool, suffix: bool
+    near: bool, prefix: bool, suffix: bool, pair: str
 ) -> None:
-    """The reverse helper accepts one mode and refuses two."""
-    with pytest.raises(ValueError, match="only one"):
+    """The reverse helper accepts one mode and names the conflicting pair."""
+    with pytest.raises(ValueError) as exc_info:
         secrets.reverse_main(FIRST_VALUE, near=near, prefix=prefix, suffix=suffix)
+    assert str(exc_info.value) == (
+        f"reverse accepts only one of near, prefix, and suffix; got {pair}"
+    )
 
 
 def test_reverse_near_prints_rows_and_total(

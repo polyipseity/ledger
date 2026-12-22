@@ -796,6 +796,32 @@ def test_reverse_prefix_and_suffix_return_every_matching_key_in_mapping_order(
 
 
 @pytest.mark.parametrize(
+    ("op", "needle"),
+    [
+        pytest.param("reverse_prefix", "alp", id="prefix"),
+        pytest.param("reverse_suffix", "001", id="suffix"),
+    ],
+)
+def test_reverse_prefix_and_suffix_ignore_short_needles_at_the_wire_boundary(
+    op: Literal["reverse_prefix", "reverse_suffix"],
+    needle: str,
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A three-character matching edge needle returns no keys at the daemon boundary."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        response = daemon.request(secretsd.Request(op=op, value=needle))
+        assert response.ok is True, "short edge reverse should succeed"
+        assert response.data == [], "a needle under four characters returns no keys"
+
+
+@pytest.mark.parametrize(
     "op",
     [
         pytest.param("reverse_prefix", id="prefix"),

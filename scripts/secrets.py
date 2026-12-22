@@ -463,16 +463,22 @@ def _reverse_op(*, near: bool, prefix: bool, suffix: bool) -> _ReverseOp:
     Raises:
         ValueError: When more than one mode is selected.
     """
-    selected: list[_ReverseOp] = []
+    modes = [
+        name
+        for name, enabled in (("near", near), ("prefix", prefix), ("suffix", suffix))
+        if enabled
+    ]
+    if len(modes) > 1:
+        raise ValueError(
+            f"reverse accepts only one of near, prefix, and suffix; got {', '.join(modes)}"
+        )
     if near:
-        selected.append("reverse_near")
+        return "reverse_near"
     if prefix:
-        selected.append("reverse_prefix")
+        return "reverse_prefix"
     if suffix:
-        selected.append("reverse_suffix")
-    if len(selected) > 1:
-        raise ValueError("reverse accepts only one of near, prefix, and suffix")
-    return selected[0] if selected else "reverse"
+        return "reverse_suffix"
+    return "reverse"
 
 
 def reverse_main(
@@ -484,7 +490,7 @@ def reverse_main(
     path: PathLike[str] | None = None,
     out: TextIO | None = None,
 ) -> int:
-    """Print keys matching a value exactly or by near score.
+    """Print keys matching a value exactly, by near score, or by a literal edge.
 
     Literal edge modes print keys only. ``near`` scores values from six
     characters and prints key score length rows. ``prefix`` and ``suffix``
