@@ -11,6 +11,8 @@ This aspect decides what a loan, a repayment, or a bill shared with friends cont
 
 A source that lends money, borrows it, repays it, or splits a bill with friends: a transfer to or from a person, an IOU, a group meal someone else paid for, a repayment notice, or a statement row naming a friend. A bill where everyone paid their own share on the spot is a plain expense and needs nothing here.
 
+A receipt paid by another person arrives here after `../ingest-payer/SKILL.md` identifies that the payment is not the owner's and asks who paid.
+
 ## Rules
 
 1. **The loan account follows the money, not the person.** Money you hand over that will come back sits in the `assets:loans` tree; money a friend hands you that you will repay sits in `liabilities:loans`, with `friends` as the subaccount for a friend and `colleagues` or `kins` where the prelude says so. Both are declared in `preludes/self.journal`, so a friend with no `<uuid>` account gets a placeholder that the report names and the owner replaces.
