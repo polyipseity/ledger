@@ -19,7 +19,7 @@ from subprocess import PIPE, CalledProcessError, TimeoutExpired
 from tempfile import TemporaryDirectory
 from threading import Barrier, Event, Lock, Thread
 from time import monotonic
-from typing import cast, override
+from typing import Literal, cast, override
 
 import pytest
 
@@ -442,6 +442,48 @@ def test_reverse_main_prints_only_keys(
     assert FIRST_VALUE not in printed
 
 
+@pytest.mark.parametrize(
+    ("op", "needle", "prefix", "suffix"),
+    [
+        pytest.param("reverse_prefix", "alph", True, False, id="prefix"),
+        pytest.param("reverse_suffix", "0001", False, True, id="suffix"),
+    ],
+)
+def test_reverse_prefix_and_suffix_print_keys_only_one_per_line(
+    op: Literal["reverse_prefix", "reverse_suffix"],
+    needle: str,
+    prefix: bool,
+    suffix: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Literal edge reverse prints UUID keys only, one per line, and no value."""
+    response = secretsd.Response(ok=True, data=[FIRST_KEY, SECOND_KEY])
+    with fake_daemon(monkeypatch, response) as daemon:
+        assert secrets.reverse_main(needle, prefix=prefix, suffix=suffix) == 0
+        printed = capsys.readouterr().out
+    assert daemon.received == [_wire(op, None, needle)]
+    assert printed == f"{FIRST_KEY}\n{SECOND_KEY}\n"
+    assert FIRST_VALUE not in printed
+    assert SECOND_VALUE not in printed
+
+
+@pytest.mark.parametrize(
+    ("near", "prefix", "suffix"),
+    [
+        pytest.param(True, True, False, id="near-prefix"),
+        pytest.param(True, False, True, id="near-suffix"),
+        pytest.param(False, True, True, id="prefix-suffix"),
+    ],
+)
+def test_reverse_main_rejects_more_than_one_mode(
+    near: bool, prefix: bool, suffix: bool
+) -> None:
+    """The reverse helper accepts one mode and refuses two."""
+    with pytest.raises(ValueError, match="only one"):
+        secrets.reverse_main(FIRST_VALUE, near=near, prefix=prefix, suffix=suffix)
+
+
 def test_reverse_near_prints_rows_and_total(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -516,6 +558,20 @@ def test_status_main_prints_daemon_status(
             ("row", "total 12 shown 10"),
             "row\ntotal 12 shown 10\n",
             _wire("reverse_near", None, FIRST_VALUE),
+        ),
+        (
+            ("reverse", FIRST_VALUE, "--prefix"),
+            None,
+            (FIRST_KEY, SECOND_KEY),
+            f"{FIRST_KEY}\n{SECOND_KEY}\n",
+            _wire("reverse_prefix", None, FIRST_VALUE),
+        ),
+        (
+            ("reverse", FIRST_VALUE, "--suffix"),
+            None,
+            (FIRST_KEY, SECOND_KEY),
+            f"{FIRST_KEY}\n{SECOND_KEY}\n",
+            _wire("reverse_suffix", None, FIRST_VALUE),
         ),
         (
             ("set", FIRST_KEY),
@@ -768,6 +824,8 @@ def test_locked_response_exits_four_only_when_retried_request_is_locked(
         lambda: secrets.get_main(FIRST_KEY),
         lambda: secrets.reverse_main(FIRST_VALUE),
         lambda: secrets.reverse_main(FIRST_VALUE, near=True),
+        lambda: secrets.reverse_main(FIRST_VALUE, prefix=True),
+        lambda: secrets.reverse_main(FIRST_VALUE, suffix=True),
         lambda: secrets.set_main(FIRST_KEY, stdin=StringIO("new-value\n")),
         lambda: secrets.unset_main(FIRST_KEY),
         secrets.status_main,
@@ -1621,6 +1679,27 @@ def test_main_dispatches_list_and_rejects_unknown_command(
     assert capsys.readouterr().out == f"{FIRST_KEY}\n{SECOND_KEY}\n"
     assert secrets.main(["unknown"]) == 2
     capsys.readouterr()
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(("reverse", FIRST_VALUE, "--near", "--prefix"), id="near-prefix"),
+        pytest.param(("reverse", FIRST_VALUE, "--near", "--suffix"), id="near-suffix"),
+        pytest.param(
+            ("reverse", FIRST_VALUE, "--prefix", "--suffix"), id="prefix-suffix"
+        ),
+    ],
+)
+def test_reverse_mode_flags_are_mutually_exclusive(
+    argv: tuple[str, ...], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two reverse modes on one command line are a usage error."""
+    assert secrets.main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("usage: ")
+    assert "not allowed with argument" in captured.err
 
 
 def test_migrate_command_is_retired() -> None:

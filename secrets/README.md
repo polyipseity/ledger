@@ -4,7 +4,9 @@
 
 `bun run secrets list` and `bun run secrets grep <pattern>` read keys only. They work while locked and never call `sops`.
 
-The value commands are `bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status`. Any of them auto-starts the daemon when no live daemon owns the lifetime lock. `set` reads the value from one stdin line, never from argv.
+The value commands are `bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets reverse --prefix <value>`, `bun run secrets reverse --suffix <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status`. Any of them auto-starts the daemon when no live daemon owns the lifetime lock. `set` reads the value from one stdin line, never from argv.
+
+Give only one of `reverse --near`, `reverse --prefix`, or `reverse --suffix`. Prefix and suffix matching are literal and need at least 4 characters. For multiple matches, like exact `reverse`, they return every matching key in mapping order, without scores or a cap. They print UUID keys only, one per line. Near matching scores from 6 characters and still skips values under 6. No lookup normalizes a mask.
 
 The daemon decrypts once at start with the identity available to the calling process. It refreshes on a request when the ciphertext changes. After 600 seconds idle or 7200 seconds from start, it clears its values and exits. The next value command then starts a replacement.
 

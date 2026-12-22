@@ -4,8 +4,12 @@
 Keys are readable without any identity because SOPS leaves YAML keys in
 plaintext, so ``list`` and ``grep`` read the encrypted file directly and never
 call ``sops``. Value-dependent commands (``get``, ``reverse``, ``reverse
---near``, ``set``, ``unset``, and ``status``) speak one JSON line at a time to
-the daemon in :mod:`scripts.secretsd`; they do not decrypt anything themselves.
+--near``, ``reverse --prefix``, ``reverse --suffix``, ``set``, ``unset``, and
+``status``) speak one JSON line at a time to the daemon in
+:mod:`scripts.secretsd`; they do not decrypt anything themselves. ``reverse
+--prefix`` and ``reverse --suffix`` match literal value edges of at least four
+characters and print keys only. ``reverse --near`` scores values from six
+characters and prints key score length rows.
 When no daemon holds the lifetime owner lock, or the daemon answers ``locked``
 before it stops, a command waits for any old daemon to release the lock, spawns
 a replacement once it has, and retries once. The replacement decrypts once with the caller's available identity and
@@ -34,7 +38,7 @@ from socket import AF_INET, SOCK_STREAM, socket
 from subprocess import DEVNULL, CalledProcessError, Popen, TimeoutExpired, run
 from tempfile import TemporaryFile
 from time import monotonic, sleep
-from typing import Protocol, TextIO, cast
+from typing import Literal, Protocol, TextIO, cast
 
 from pydantic import ValidationError
 
@@ -83,6 +87,9 @@ _STARTUP_TIMEOUT = 30.0
 
 """Seconds a terminated child gets to exit before it is killed."""
 _REAP_TIMEOUT = 5.0
+
+"""Wire operation names one reverse lookup may request."""
+_ReverseOp = Literal["reverse", "reverse_near", "reverse_prefix", "reverse_suffix"]
 
 
 def _run_sops(args: list[str], input: str | None = None) -> str:
@@ -450,15 +457,41 @@ def get_main(
     return _send(secretsd.Request(op="get", key=key), path=path, out=out)
 
 
+def _reverse_op(*, near: bool, prefix: bool, suffix: bool) -> _ReverseOp:
+    """Return the one wire op the selected reverse mode names.
+
+    Raises:
+        ValueError: When more than one mode is selected.
+    """
+    selected: list[_ReverseOp] = []
+    if near:
+        selected.append("reverse_near")
+    if prefix:
+        selected.append("reverse_prefix")
+    if suffix:
+        selected.append("reverse_suffix")
+    if len(selected) > 1:
+        raise ValueError("reverse accepts only one of near, prefix, and suffix")
+    return selected[0] if selected else "reverse"
+
+
 def reverse_main(
     value: str,
     *,
     near: bool = False,
+    prefix: bool = False,
+    suffix: bool = False,
     path: PathLike[str] | None = None,
     out: TextIO | None = None,
 ) -> int:
-    """Print the keys matching a value exactly or by near score."""
-    op = "reverse_near" if near else "reverse"
+    """Print keys matching a value exactly or by near score.
+
+    Literal edge modes print keys only. ``near`` scores values from six
+    characters and prints key score length rows. ``prefix`` and ``suffix``
+    match literal value edges of at least four characters and print UUID keys
+    only, one per line. Only one mode may be set.
+    """
+    op = _reverse_op(near=near, prefix=prefix, suffix=suffix)
     return _send(secretsd.Request(op=op, value=value), path=path, out=out)
 
 
@@ -529,7 +562,22 @@ def parser() -> ArgumentParser:
     get.add_argument("key", help="exact UUID key")
     reverse = subcommands.add_parser("reverse", help="find keys for a known value")
     reverse.add_argument("value", help="value to match")
-    reverse.add_argument("--near", action="store_true", help="score close values")
+    reverse_mode = reverse.add_mutually_exclusive_group()
+    reverse_mode.add_argument(
+        "--near",
+        action="store_true",
+        help="score approximate matches from 6 characters and print rows",
+    )
+    reverse_mode.add_argument(
+        "--prefix",
+        action="store_true",
+        help="match a literal value prefix of at least 4 characters; print keys",
+    )
+    reverse_mode.add_argument(
+        "--suffix",
+        action="store_true",
+        help="match a literal value suffix of at least 4 characters; print keys",
+    )
     set_command = subcommands.add_parser("set", help="set a value from stdin")
     set_command.add_argument("key", help="exact UUID key")
     unset = subcommands.add_parser("unset", help="remove one key")
@@ -562,7 +610,12 @@ def _dispatch(args: Namespace) -> int:
     if command == "get":
         return get_main(args.key)
     if command == "reverse":
-        return reverse_main(args.value, near=args.near)
+        return reverse_main(
+            args.value,
+            near=args.near,
+            prefix=args.prefix,
+            suffix=args.suffix,
+        )
     if command == "set":
         return set_main(args.key)
     if command == "unset":
