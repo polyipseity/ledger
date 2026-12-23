@@ -31,11 +31,11 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 **9. No read, no name.** A line you cannot read is `food_or_drink: (unknown)`, one per line on the print, and never put a made up name in place of the print.
 
-**10. A voucher is a negative cost.** A coupon, cash card or points line on the print has its own negative `expenses:food and drinks:dining` posting. Its tag has the label from the print word for word. The rest goes to who paid the bill (rule 12).
+**10. A voucher is a negative expense.** A coupon, cash card or points line on the print has its own negative `expenses:food and drinks:dining` posting. Its tag has the label from the print word for word. The rest goes to who paid the bill (rule 12).
 
 **11. From order time to paid time.** `time:` is the order time or the time on the print. When both are on the print, `duration:` is the time from order to paid, to the second (`PT36M52S`). Leave out `duration:` under `PT2M`: time spent at the table is not a `duration:`.
 
-**12. The payer divides the bill.** `../ingest-payer/SKILL.md` can settle who paid and which account pays the bill; this rule divides the bill once the payer is known. When your own account paid, the whole amount stays your cost and the share of each other person is one `equity:friends:<uuid>` posting, with no negative cost line. When someone else paid, no pay side posting is there. The share of every other person is a negative cost posting on each account it touches, and your own share is one `equity:friends:<uuid>` posting. If a friend puts money down for you and you will repay it as a loan, see `../ingest-lending/SKILL.md`.
+**12. The payer divides the bill.** `../ingest-payer/SKILL.md` can settle who paid and which account pays the bill; this rule divides the bill once the payer is known. When your own account paid, the whole amount stays your expense and the share of each other person is one `equity:friends:<uuid>` posting, with no negative expense line. When someone else paid, no pay side posting is there. The share of every other person is a negative expense posting on each account it touches, and your own share is one `equity:friends:<uuid>` posting. If a friend puts money down for you and you will repay it as a loan, see `../ingest-lending/SKILL.md`.
 
 **13. The language on the print wins.** Keep each name in the language on the print, with `../ingest/food_translations.yml` giving a name the owner has approved. Nothing else is translated.
 
