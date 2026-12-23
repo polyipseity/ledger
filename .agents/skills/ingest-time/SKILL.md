@@ -13,7 +13,7 @@ Every claim that carries, lacks, or updates a time, settled before its block is 
 
 ## Rules
 
-**1. Shape by class.** Every claim has one desired shape: `interval` when the event has a meaningful start and end, and `timestamp` otherwise. Eating is `interval`, an Octopus reload's interval is its two legs, transport is `timestamp`, and a class whose aspect names no interval defaults to `timestamp`. An unresolved shape stops and asks.
+**1. Shape by class and event.** Every claim has one desired shape: `interval` when the event has a meaningful start and end, and `timestamp` otherwise. Eating is `interval`, an Octopus reload's interval is its two legs, transport is `timestamp`, and a class whose aspect names no shape uses common sense about what the event is. An unresolved shape stops and asks.
 
 **2. A timestamp is alone.** A timestamp-desired claim records one event time and never a `duration:`. Two printed moments do not make it an interval.
 
@@ -32,6 +32,8 @@ Every claim that carries, lacks, or updates a time, settled before its block is 
 **9. Only the event clock counts.** A document generation stamp, an export or download run time, an email arrival time, and an unrelated receipt footer code are not the event time; `../ingest-platform/SKILL.md` and `../ingest-import/SKILL.md` keep that boundary.
 
 **10. Never invent a time or silently drop the choice.** A missing source time omits `time:`. A filename-derived value or an interval-to-timestamp fallback is named in the report note so the owner can see which truth was used.
+
+**11. When common sense leaves the shape open, the input data decides.** For a class that declares no shape and an event that could fit either, read what the input supplies under rule 4: an available start and end make it an `interval`; a single event moment, or a filename-only clock, makes it a `timestamp`. If the input cannot settle it, stop and ask.
 
 ## Procedure
 
