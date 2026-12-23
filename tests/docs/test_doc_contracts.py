@@ -1,6 +1,6 @@
 """Documentation-contract tests for this repository's agent customization tree.
 
-The restructure produced nineteen skills, eleven instruction files, three agent
+The restructure produced twenty skills, eleven instruction files, three agent
 definitions, and two mirrored prompts. The properties that
 keep that tree coherent — every documented command exists, each skill stays
 inside its budget, every asset is routed from its ``SKILL.md``, the prompt
@@ -591,8 +591,8 @@ def test_skill_frontmatter_and_budget() -> None:
 def test_aspect_skills_run_the_five_sections_in_order() -> None:
     """Assert each aspect and `add-payee` runs its sections as the skeleton rule states.
 
-    `skill-authoring` fixes the order for the fifteen aspects and for `add-payee`,
-    which puts its questions before its example, so sixteen skills are asserted;
+    `skill-authoring` fixes the order for the sixteen aspects and for `add-payee`,
+    which puts its questions before its example, so seventeen skills are asserted;
     `ingest`, `fix-journals`, and `migrate` are task-shaped and take the sections
     their job needs, and a rule a test can assert must not live only in prose.
     """
