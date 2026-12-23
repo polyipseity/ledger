@@ -27,7 +27,7 @@ A photographed receipt, a wallet or banking-app screenshot, a statement exported
 
 1. Read every page, note whether it is a summary, and list the transactions it holds with the text each one prints.
 2. Transcribe the printed fields of each transaction: payee, date, time, amounts, item names, identifiers, tender.
-3. Resolve the payee (`../ingest-payee/SKILL.md`) and the printed key set (`../ingest/id_mappings.yml`).
+3. Resolve the payee (`../ingest-payee/SKILL.md`) and the printed key set (`../ingest/id_mappings.yml`), and hand the printed tender and any payment number to `../ingest-payer/SKILL.md` without recording the number.
 4. Build each entry, leaving the metadata to `../ingest-tags/SKILL.md` and the itemization to the aspect that owns the accounts involved.
 5. Flag every page you could not read, quoting both readings.
 6. Hand the entries to `../ingest/SKILL.md` and the unprocessed attachments to the report; the check loop is `../fix-journals/SKILL.md`; the bank of worked blocks is `../ingest/examples.md`.

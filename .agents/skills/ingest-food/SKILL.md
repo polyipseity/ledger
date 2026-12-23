@@ -5,37 +5,55 @@ description: Rules for transcribing a food or drink receipt into hledger — pri
 
 # ingest-food
 
-This aspect decides what a food or drink source contributes line by line: which printed items become postings, how modifiers and discounts attach to them, and what timing metadata the entry carries. `ingest` owns intake, matching, the add/update/no-op decision, and the validation gate; journal syntax and posting shape are `../../instructions/transaction-format.instructions.md`'s, and placement is `../../instructions/editing-guidelines.instructions.md`'s.
+This skill can settle what a food or drink page adds to the book. It covers which line on the print is a posting, how an extra or a discount joins it, and what time the block has. `ingest` owns intake, matching, the add, update or no-op choice, and the check gate; see `../../instructions/transaction-format.instructions.md` for the journal syntax and posting shape, and `../../instructions/editing-guidelines.instructions.md` for where an entry goes.
 
 ## When to use
 
-A restaurant, cafe, canteen, takeaway, bakery, supermarket, or app order whose source prints drink or dish lines, modifiers, a service charge, or a voucher, with the postings landing in `expenses:food and drinks:*`. A source that prints only a total has nothing to itemize here: carry the total to `../ingest/SKILL.md` unchanged and say so in the report.
+A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can print a drink or dish line, a modifier, a service charge or a voucher. The postings land in `expenses:food and drinks:*`. A slip with only a sum has nothing to list here: carry the sum to `../ingest/SKILL.md` unchanged and say so in the report.
 
 ## Rules
 
-1. **The print is the itemization.** Each printed item line becomes its own posting and its own `food_or_drink:` tag, in printed order; never collapse printed lines into a subtotal, and never stand a placeholder in for items.
-2. **Zero-priced means zero-priced on paper.** A bundled component gets a `0.00` posting only when the receipt prints it, and a zero-priced drink prints as `expenses:food and drinks:drinks`. A drink the receipt does not print is not added, and a `$0` line that only names the service (`堂食`, `外賣`, `自取`) is dropped.
-3. **Fees stay separate.** A service charge, delivery fee, or tip is its own `expenses:food and drinks:fees` posting carrying its printed description, never folded into an item.
-4. **Modifiers attach; items do not.** Preparation adjustments join their base item inside one tag through the `+` separator (`奶茶 + 多奶`), and a modifier never stands alone. Two full-priced dishes never join with `+`, and `../ingest-tags/SKILL.md` owns how the tags on one line are separated.
-5. **Strip metadata, keep the name.** Drop ordering and service markers (`配`, `堂食`, `外賣`, `自取`, the set marker `餐`, `(早)`/`(午)`/`(晚)`, a stray leading `+`); every remaining printed character is the item name, item code included (`091421 LA BOULANGERIE BREAD`).
-6. **A misprint is read as the dish.** A printed name that is a typo of the dish is transcribed as the dish, and `易通粉` is `湯通粉`. The correction goes in the entry, never in `../ingest/food_translations.yml`, because a translation maps a language and this maps a slip of the press.
-7. **Split what the print separates.** A `・` between names, a receipt sub-item prefix (`--`, `+`), and a `配` connector that joins two named dishes each yield separate items rather than one joined name.
-8. **Quantities use `×`.** Write a count as `×` plus a digit (`火腿 ×2`); how a tag value carries a `"` or a comma is `../ingest-tags/SKILL.md`'s quoting rule.
-9. **No reading, no name.** An item you cannot read becomes `food_or_drink: (unknown)`, one per printed item, and no invented name ever replaces printed text.
-10. **A voucher is a negative expense.** A printed coupon, cash-card, or points-redemption line gets its own negative `expenses:food and drinks:dining` posting whose tag carries the printed label verbatim, leaving the remainder to whatever settled the bill (rule 12).
-11. **Order time to settlement time.** `time:` is the printed order or print time, and `duration:` spans order to settlement when both are printed, at second precision (`PT36M52S`). Omit `duration:` below `PT2M`: a meal's dwell time is not a duration.
-12. **The payer decides the split.** When your own account paid the bill, the whole amount stays your expense and each other participant's share is one `equity:friends:<uuid>` posting, with no negative expense line. When someone else paid it, no payment posting appears: every other participant's share becomes a negative expense posting for each account its portion touches, and your own share is the one `equity:friends:<uuid>` posting. A friend advancing money you will repay as a loan is `../ingest-lending/SKILL.md`'s.
-13. **The printed language wins.** Keep each name in the language it was printed in, with `../ingest/food_translations.yml` supplying an approved replacement. Nothing else is translated.
+**1. The print is the list.** Each line on the print is its own posting and its own `food_or_drink:` tag, in print order. Never fold the print into one sum, and never stand a placeholder in for a line.
+
+**2. Free on paper is free on the print.** A part of a bundle has a `0.00` posting only when the print has it. A drink at no cost is `expenses:food and drinks:drinks`. Do not add a drink the print does not have. Drop a `$0` line that only has the service (`堂食`, `外賣`, `自取`).
+
+**3. Keep a charge apart.** A service charge, a charge to bring the food or a tip is its own `expenses:food and drinks:fees` posting with its words from the print. Never put it into a line.
+
+**4. A change joins its line; a line does not join another.** A change to how the dish is made joins its base line inside one tag through `+` (`奶茶 + 多奶`). A modifier never stands alone. Two dishes at full price never join with `+`. For how the tags on one line are separated, see `../ingest-tags/SKILL.md`.
+
+**5. Drop the markers, keep the name.** Drop an order or service mark (`配`, `堂食`, `外賣`, `自取`, the set mark `餐`, `(早)`/`(午)`/`(晚)`, a stray leading `+`). Every other character on the print is the name, with the code on the line included (`091421 LA BOULANGERIE BREAD`).
+
+**6. Read a misprint as the dish.** A name on the print that is a typo of the dish is written as the dish, and `易通粉` is `湯通粉`. Put the fix in the entry, never in `../ingest/food_translations.yml`, since that file is for another language, while this fixes a slip of the press.
+
+**7. Split what the print splits.** A `・` between names, a slip sub-line prefix (`--`, `+`) or a `配` link between two dish names each give a separate line, not one joined name.
+
+**8. Write a count with `×`.** Write a count as `×` and a digit (`火腿 ×2`). For how a tag value holds a `"` or a comma, see the quote rule in `../ingest-tags/SKILL.md`.
+
+**9. No read, no name.** A line you cannot read is `food_or_drink: (unknown)`, one per line on the print, and never put a made up name in place of the print.
+
+**10. A voucher is a negative expense.** A coupon, cash card or points line on the print has its own negative `expenses:food and drinks:dining` posting. Its tag has the label from the print word for word. The rest goes to who paid the bill (rule 12).
+
+**11. From order time to paid time.** `time:` is the order time or the time on the print. When both are on the print, `duration:` is the time from order to paid, to the second (`PT36M52S`). Leave out `duration:` under `PT2M`: time spent at the table is not a `duration:`.
+
+**12. The payer divides the bill.** `../ingest-payer/SKILL.md` can settle who paid and which account pays the bill; this rule divides the bill once the payer is known. When your own account paid, the whole amount stays your expense and the share of each other person is one `equity:friends:<uuid>` posting, with no negative expense line. When someone else paid, no pay side posting is there. The share of every other person is a negative expense posting on each account it touches, and your own share is one `equity:friends:<uuid>` posting. If a friend puts money down for you and you will repay it as a loan, see `../ingest-lending/SKILL.md`.
+
+**13. The language on the print wins.** Keep each name in the language on the print, with `../ingest/food_translations.yml` giving a name the owner has approved. Nothing else is translated.
 
 ## Procedure
 
-1. Read the source in full and list every printed line with its amount, plus every printed time, identifier, and the tender that paid.
-2. Resolve the payee through `../ingest/payee_mappings.yml` and order the printed identifiers by `../ingest/id_mappings.yml`.
-3. Turn the printed lines into postings in printed order, applying rules 1–9.
-4. Add the fee postings, then the printed voucher line, then any split.
-5. Close the block as rule 12 splits it: a payment posting for the remainder when your own account paid, and none when someone else paid.
-6. Derive `time:` and `duration:` from the printed timestamps.
-7. Hand the block to `../ingest/SKILL.md` for the action decision; the check loop is `../fix-journals/SKILL.md`; the bank of worked blocks is `../ingest/examples.md`.
+**1.** Read the slip in full and list every line on it with its amount, plus every time, id and tender it has.
+
+**2.** Map the payee through `../ingest/payee_mappings.yml` and order the id on the print by `../ingest/id_mappings.yml`.
+
+**3.** Turn the lines on the print into postings in print order, using rule 1 to 9.
+
+**4.** Add each extra charge, then the voucher line on the print, then any split.
+
+**5.** Settle the tender on the print through `../ingest-payer/SKILL.md`. Close the block by rule 12: a pay side posting for the rest when your own account paid, and none when someone else paid.
+
+**6.** Take `time:` and `duration:` from the time on the print.
+
+**7.** Hand the block to `../ingest/SKILL.md` for what to do; the check loop is `../fix-journals/SKILL.md`; the bank of worked examples is `../ingest/examples.md`.
 
 ## Worked example
 
@@ -51,8 +69,8 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket, or app order whose s
 
 ## Stop and ask
 
-- An item name or a price you cannot read, or a total that does not equal the printed lines.
-- A shared bill whose payer or split is unstated, or whose shares do not divide evenly.
-- A voucher or discount line that matches no printed amount.
-- Two printed timestamps when it is unclear which one the meal started at, since `duration:` depends on it.
-- A name with no approved `../ingest/food_translations.yml` mapping once the owner wants English.
+- A name or a price you cannot read, or a sum that does not match the lines on the print.
+- A shared bill with no payer or split, or whose shares do not divide evenly.
+- A voucher or discount line that has no match on the print.
+- Two times on the print when it is not clear which one is the start, since `duration:` is set by it.
+- A name with no approved map in `../ingest/food_translations.yml` when the owner wants English.

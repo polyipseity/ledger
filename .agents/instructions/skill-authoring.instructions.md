@@ -23,6 +23,7 @@ ingest-income              90
 ingest-lending             110
 ingest-octopus             120
 ingest-payee               90
+ingest-payer               100
 ingest-platform            100
 ingest-remove              50
 ingest-statement           90

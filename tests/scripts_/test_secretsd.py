@@ -366,13 +366,24 @@ def test_a_read_before_the_idle_limit_succeeds(
         pytest.param("get", FIRST_KEY, None, id="get"),
         pytest.param("reverse", None, FIRST_VALUE, id="reverse"),
         pytest.param("reverse_near", None, "alpha-val", id="reverse-near"),
+        pytest.param("reverse_prefix", None, "alpha", id="reverse-prefix"),
+        pytest.param("reverse_suffix", None, "0001", id="reverse-suffix"),
         pytest.param("set", FIRST_KEY, NEW_VALUE, id="set"),
         pytest.param("unset", FIRST_KEY, None, id="unset"),
         pytest.param("status", None, None, id="status"),
     ],
 )
 def test_an_expired_request_answers_locked_and_then_exits(
-    op: Literal["get", "reverse", "reverse_near", "set", "unset", "status"],
+    op: Literal[
+        "get",
+        "reverse",
+        "reverse_near",
+        "reverse_prefix",
+        "reverse_suffix",
+        "set",
+        "unset",
+        "status",
+    ],
     key: str | None,
     value: str | None,
     tmp_path: PathLike[str],
@@ -742,6 +753,125 @@ def test_reverse_returns_only_exact_key(
         response = daemon.request(secretsd.Request(op="reverse", value=SECOND_VALUE))
         assert response.ok is True, "exact reverse should succeed"
         assert response.data == [SECOND_KEY], "reverse should return only the key"
+
+
+@pytest.mark.parametrize(
+    ("op", "needle"),
+    [
+        pytest.param("reverse_prefix", "alph", id="prefix"),
+        pytest.param("reverse_suffix", "tail", id="suffix"),
+    ],
+)
+def test_reverse_prefix_and_suffix_return_every_matching_key_in_mapping_order(
+    op: Literal["reverse_prefix", "reverse_suffix"],
+    needle: str,
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Literal edge reverse returns every matching key in mapping order and no value."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    document = {
+        f"00000000-0000-0000-0000-0000000000{index:02d}": f"alph-{index:02d}-tail"
+        for index in reversed(range(12))
+    }
+
+    def runner(args: list[str], input: str | None = None) -> str:
+        """Return the synthetic document in insertion order."""
+        del args, input
+        return dumps(document)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        response = daemon.request(secretsd.Request(op=op, value=needle))
+        assert response.ok is True, "literal edge reverse should succeed"
+        assert response.data == list(document), (
+            "every matching key must return in mapping order without a cap"
+        )
+        rendered = response.model_dump_json()
+        assert all(value not in rendered for value in document.values()), (
+            "literal edge reverse must return no value"
+        )
+
+
+@pytest.mark.parametrize(
+    ("op", "needle"),
+    [
+        pytest.param("reverse_prefix", "alp", id="prefix"),
+        pytest.param("reverse_suffix", "001", id="suffix"),
+    ],
+)
+def test_reverse_prefix_and_suffix_ignore_short_needles_at_the_wire_boundary(
+    op: Literal["reverse_prefix", "reverse_suffix"],
+    needle: str,
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A three-character matching edge needle returns no keys at the daemon boundary."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        response = daemon.request(secretsd.Request(op=op, value=needle))
+        assert response.ok is True, "short edge reverse should succeed"
+        assert response.data == [], "a needle under four characters returns no keys"
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        pytest.param("reverse_prefix", id="prefix"),
+        pytest.param("reverse_suffix", id="suffix"),
+    ],
+)
+def test_reverse_prefix_and_suffix_return_an_empty_list_when_nothing_matches(
+    op: Literal["reverse_prefix", "reverse_suffix"],
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A literal edge needle with no match returns an empty key list."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        response = daemon.request(secretsd.Request(op=op, value="zzzz"))
+        assert response.ok is True, "literal edge reverse should succeed"
+        assert response.data == [], "no matching edge should return an empty list"
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        pytest.param("reverse_prefix", id="prefix"),
+        pytest.param("reverse_suffix", id="suffix"),
+    ],
+)
+def test_reverse_prefix_and_suffix_report_missing_value(
+    op: Literal["reverse_prefix", "reverse_suffix"],
+    tmp_path: PathLike[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A literal edge request without a value keeps the missing value refusal."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        response = daemon.request(secretsd.Request(op=op))
+        assert response.ok is False, "a request without a value must not succeed"
+        assert response.error == "missing value", (
+            "a request without a value keeps the existing refusal"
+        )
+        assert response.data is None, "a refused request must return no data"
 
 
 def test_reverse_near_returns_key_score_and_length(

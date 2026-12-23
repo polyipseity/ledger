@@ -33,7 +33,7 @@ _THRESHOLDS: tuple[tuple[int, int, int], ...] = (
     (4, 4, 100),
     (5, 5, 100),
     (6, 6, 100),
-    (7, 7, 100),
+    (7, 6, 85),
     (8, 7, 87),
     (9, 8, 88),
     (10, 8, 80),
@@ -86,28 +86,65 @@ def test_near_match_threshold_at_each_length(
     length: int, required: int, percentage: int
 ) -> None:
     """A needle matches only once the shared run reaches its required length."""
+    key = "11111111-1111-1111-1111-111111111111"
     needle = "a" * length
-    below = "a" * (required - 1) + "z" * max(0, 8 - (required - 1))
-    at = "a" * required + "z" * max(0, 8 - required)
-    assert secret_index.near_matches(needle, {"key": below}) == ((), 0)
-    expected = ((("key", percentage, len(at)),), 1) if length >= 8 else ((), 0)
-    assert secret_index.near_matches(needle, {"key": at}) == expected
+    below = "a" * (required - 1) + "z" * max(0, 6 - (required - 1))
+    at = "a" * required + "z" * max(0, 6 - required)
+    assert secret_index.near_matches(needle, {key: below}) == ((), 0)
+    expected = (((key, percentage, len(at)),), 1) if length >= 6 else ((), 0)
+    assert secret_index.near_matches(needle, {key: at}) == expected
 
 
-def test_near_matches_ignore_short_needles() -> None:
-    """A needle under eight characters never produces a near match."""
-    assert secret_index.near_matches("abcdefg", {"key": "abcdefgh"}) == ((), 0)
+def test_near_matches_accept_six_character_needle() -> None:
+    """A six-character needle matches a value that holds its full run."""
+    assert secret_index.near_matches(
+        "abcdef", {"11111111-1111-1111-1111-111111111111": "abcdefgh"}
+    ) == (
+        (("11111111-1111-1111-1111-111111111111", 100, 8),),
+        1,
+    )
 
 
-def test_near_matches_ignore_short_values() -> None:
-    """A value under eight characters is excluded even at a full-length match."""
-    assert secret_index.near_matches("abcdefgh", {"key": "abcdefg"}) == ((), 0)
+def test_near_matches_accept_seven_character_needle() -> None:
+    """A seven-character needle matches on its six-character required run."""
+    assert secret_index.near_matches(
+        "abcdefg", {"11111111-1111-1111-1111-111111111111": "zabcdefz"}
+    ) == (
+        (("11111111-1111-1111-1111-111111111111", 85, 8),),
+        1,
+    )
+
+
+def test_near_matches_reject_five_character_needle() -> None:
+    """A five-character needle returns no rows even at an exact run."""
+    assert secret_index.near_matches(
+        "abcde", {"11111111-1111-1111-1111-111111111111": "abcdef"}
+    ) == ((), 0)
+
+
+def test_near_matches_skip_five_character_value() -> None:
+    """A five-character value is skipped before scoring."""
+    assert secret_index.near_matches(
+        "abcdef", {"11111111-1111-1111-1111-111111111111": "abcde"}
+    ) == ((), 0)
+
+
+def test_near_matches_include_six_character_value() -> None:
+    """A six-character value participates once the needle reaches the floor."""
+    assert secret_index.near_matches(
+        "abcdef", {"11111111-1111-1111-1111-111111111111": "abcdef"}
+    ) == (
+        (("11111111-1111-1111-1111-111111111111", 100, 6),),
+        1,
+    )
 
 
 def test_near_match_percentage_floors() -> None:
     """A seven-of-eight match reports 87, never a rounded-up 88."""
-    assert secret_index.near_matches("abcdefgh", {"key": "abcdefgz"}) == (
-        (("key", 87, 8),),
+    assert secret_index.near_matches(
+        "abcdefgh", {"11111111-1111-1111-1111-111111111111": "abcdefgz"}
+    ) == (
+        (("11111111-1111-1111-1111-111111111111", 87, 8),),
         1,
     )
 
@@ -141,3 +178,72 @@ def test_near_matches_cap_at_ten() -> None:
         for index in range(10)
     )
     assert total == 12
+
+
+def test_prefix_matches_returns_literal_prefix_keys_in_mapping_order() -> None:
+    """Values starting with the literal needle return keys in mapping order."""
+    values = {
+        "33333333-3333-3333-3333-333333333333": "ENC[alpha-one]",
+        "11111111-1111-1111-1111-111111111111": "ENC[alpha-two]",
+        "22222222-2222-2222-2222-222222222222": "ENC[beta-alpha]",
+    }
+    assert secret_index.prefix_matches("ENC[alpha", values) == (
+        "33333333-3333-3333-3333-333333333333",
+        "11111111-1111-1111-1111-111111111111",
+    )
+
+
+def test_prefix_matches_accepts_four_character_needle() -> None:
+    """A four-character needle participates in prefix matching."""
+    values = {"11111111-1111-1111-1111-111111111111": "ENC[value]"}
+    assert secret_index.prefix_matches("ENC[", values) == (
+        "11111111-1111-1111-1111-111111111111",
+    )
+
+
+def test_prefix_matches_rejects_three_character_needle() -> None:
+    """A needle under four characters returns no keys."""
+    values = {"11111111-1111-1111-1111-111111111111": "ENC[value]"}
+    assert secret_index.prefix_matches("ENC", values) == ()
+
+
+def test_prefix_matches_is_literal_without_normalization() -> None:
+    """A needle with a leading space or different case does not match."""
+    values = {"11111111-1111-1111-1111-111111111111": "ENC[value]"}
+    assert secret_index.prefix_matches(" ENC[", values) == ()
+    assert secret_index.prefix_matches("enc[", values) == ()
+
+
+def test_suffix_matches_returns_literal_suffix_keys_in_mapping_order() -> None:
+    """Values ending with the literal needle return keys in mapping order."""
+    values = {
+        "33333333-3333-3333-3333-333333333333": "ENC[one-value]",
+        "11111111-1111-1111-1111-111111111111": "ENC[two-value]",
+        "22222222-2222-2222-2222-222222222222": "value-ENC[three]",
+        "44444444-4444-4444-4444-444444444444": "ENC[value]x",
+    }
+    assert secret_index.suffix_matches("value]", values) == (
+        "33333333-3333-3333-3333-333333333333",
+        "11111111-1111-1111-1111-111111111111",
+    )
+
+
+def test_suffix_matches_accepts_four_character_needle() -> None:
+    """A four-character needle participates in suffix matching."""
+    values = {"11111111-1111-1111-1111-111111111111": "ENC[value]"}
+    assert secret_index.suffix_matches("lue]", values) == (
+        "11111111-1111-1111-1111-111111111111",
+    )
+
+
+def test_suffix_matches_rejects_three_character_needle() -> None:
+    """A needle under four characters returns no keys."""
+    values = {"11111111-1111-1111-1111-111111111111": "ENC[value]"}
+    assert secret_index.suffix_matches("ue]", values) == ()
+
+
+def test_suffix_matches_is_literal_without_normalization() -> None:
+    """A needle with trailing space or different case does not match."""
+    values = {"11111111-1111-1111-1111-111111111111": "ENC[value]"}
+    assert secret_index.suffix_matches("ue] ", values) == ()
+    assert secret_index.suffix_matches("LUE]", values) == ()

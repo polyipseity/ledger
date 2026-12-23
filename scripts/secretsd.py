@@ -31,7 +31,7 @@ from typing import Literal, Protocol, Self, cast, override
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
 
-from .utils.secret_index import near_matches
+from .utils.secret_index import near_matches, prefix_matches, suffix_matches
 
 """Public symbols exported by this module."""
 __all__ = (
@@ -103,7 +103,16 @@ def require_key(key: str) -> str:
 class Request(BaseModel):
     """One newline-terminated request from the CLI."""
 
-    op: Literal["get", "reverse", "reverse_near", "set", "unset", "status"]
+    op: Literal[
+        "get",
+        "reverse",
+        "reverse_near",
+        "reverse_prefix",
+        "reverse_suffix",
+        "set",
+        "unset",
+        "status",
+    ]
     key: str | None = None
     value: str | None = None
 
@@ -372,6 +381,18 @@ def _dispatch(
         if total > len(rows):
             data.append(f"total {total} shown {len(rows)}")
         return Response(ok=True, data=data)
+
+    if request.op == "reverse_prefix":
+        if request.value is None:
+            return Response(ok=False, error="missing value")
+        keys = list(prefix_matches(request.value, state.values))
+        return Response(ok=True, data=keys)
+
+    if request.op == "reverse_suffix":
+        if request.value is None:
+            return Response(ok=False, error="missing value")
+        keys = list(suffix_matches(request.value, state.values))
+        return Response(ok=True, data=keys)
 
     if request.op == "set":
         if request.key is None or request.value is None:
