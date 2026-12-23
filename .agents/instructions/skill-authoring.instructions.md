@@ -15,7 +15,7 @@ skill                      SKILL.md <= lines
 add-payee                  60
 fix-journals               150
 ingest                     160
-ingest-attachments         60
+ingest-attachments         61
 ingest-currency            80
 ingest-food                120
 ingest-import              110
@@ -25,12 +25,12 @@ ingest-octopus             120
 ingest-payee               90
 ingest-payer               100
 ingest-platform            100
-ingest-remove              50
+ingest-remove              54
 ingest-statement           90
 ingest-tags                80
 ingest-transfer            90
 ingest-transport           90
-migrate                    140
+migrate                    143
 ```
 
 **The skeleton.** An `ingest-*` aspect runs When to use, Rules, Procedure, Worked example, and Stop and ask, in that order; `ingest`, `fix-journals`, and `migrate` take sections shaped by the task they do; and `add-payee` puts Stop and ask before its Worked example.

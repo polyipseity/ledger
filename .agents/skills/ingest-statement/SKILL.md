@@ -13,27 +13,43 @@ A bank, credit-card, or wallet statement, a bank alert, or an app history handed
 
 ## Rules
 
-1. **A row matches or reports; it never writes a new entry.** A match may change the entry's `time:`, its date, and its amount, and add its `duration:`, on the terms rules 5 and 6 set.
-2. **Not every printed line is a row to match.** A running-balance column, a summary line, and an opening or closing balance row state no transaction, so nothing is matched or reported for them; a page carrying no per-transaction row at all is `../ingest-attachments/SKILL.md`'s, and a CSV or app export with none is `../ingest-import/SKILL.md`'s.
-3. **Match in this order and stop at the first hit.** The candidates come from the whole month's journal rather than a snippet of it, and the first hit wins: exact date, exact signed amount, and a detail both sides share — the payee the printed name maps to, or a reference the entry carries; then the signed amount with a reference alone; then the signed amount, the same payee, and a date within a day; then the same payee on the same day with the amount contradicted, which is a correction candidate rather than a match: stop there and report it with both figures, and write it only on confirmation.
-4. **The date-wide fallback is the weakest and never stands alone.** Two reloads of one amount a day apart are ordinary, so the fallback is confirmed by the payee, and a reload never uses it at all (`../ingest-octopus/SKILL.md`).
-5. **A clock difference of two minutes or less is written and reported.** A row that prints `12:34:56` against an entry holding `12:34`, or `12:36` or `12:32` against `12:34`, is applied without a question, and the table lists it with both times. A row that prints a time against an entry holding none reports it as a change to confirm, because there is no difference to measure.
-6. **Anything larger, a moved date, or a contradicted amount is confirmed first.** A time that differs by more than two minutes, a row that moves the entry's date, and an amount the row contradicts are reported with the entry's value and the row's value, and written only after the owner confirms. An amount change moves the counterpart posting with it, so the entry still balances.
-7. **The time is read in the zone the statement prints**, so a document from abroad keeps its own hour rather than being shifted into the home zone; what the `timezone:` key records, and the one zone it may name, is `../ingest-tags/SKILL.md`'s.
-8. **A credit row is not income.** A row that credits the wallet takes a transfer's first leg, never revenue: no bank-to-wallet entry in `ledger/**` touches `revenues:*`. The pair's other leg and how the two move together are `../ingest-octopus/SKILL.md`'s.
-9. **A number that identifies the wallet stays out.** Wallet, card, and bank account numbers reach no journal, file name, report, or `../ingest/id_mappings.yml`. A payee line in `ledger/**` that carries one is a defect to raise, never a shape to copy.
-10. **An unmatched row is reported with its reason.** The report shows the row as the source renders it — its date, amount, and time — and says whether nothing matched or whether several candidates did.
-11. **An ambiguous row stops the batch.** Several survivors that nothing distinguishes, or a row that could belong to two months, end the run at that row: a later row confirmed against a guess inherits the guess.
+**1. A row matches or reports; it never writes a new entry.** A match may change the entry's `time:`, its date, and its amount, and add its `duration:`, on the terms rules 5 and 6 set.
+
+**2. Not every printed line is a row to match.** A running-balance column, a summary line, and an opening or closing balance row state no transaction, so nothing is matched or reported for them; a page carrying no per-transaction row at all is `../ingest-attachments/SKILL.md`'s, and a CSV or app export with none is `../ingest-import/SKILL.md`'s.
+
+**3. Match in this order and stop at the first hit.** The candidates come from the whole month's journal rather than a snippet of it, and the first hit wins: exact date, exact signed amount, and a detail both sides share — the payee the printed name maps to, or a reference the entry carries; then the signed amount with a reference alone; then the signed amount, the same payee, and a date within a day; then the same payee on the same day with the amount contradicted, which is a correction candidate rather than a match: stop there and report it with both figures, and write it only on confirmation.
+
+**4. The date-wide fallback is the weakest and never stands alone.** Two reloads of one amount a day apart are ordinary, so the fallback is confirmed by the payee, and a reload never uses it at all (`../ingest-octopus/SKILL.md`).
+
+**5. A clock difference of two minutes or less is written and reported.** A row that prints `12:34:56` against an entry holding `12:34`, or `12:36` or `12:32` against `12:34`, is applied without a question, and the table lists it with both times. A row that prints a time against an entry holding none reports it as a change to confirm, because there is no difference to measure.
+
+**6. Anything larger, a moved date, or a contradicted amount is confirmed first.** A time that differs by more than two minutes, a row that moves the entry's date, and an amount the row contradicts are reported with the entry's value and the row's value, and written only after the owner confirms. An amount change moves the counterpart posting with it, so the entry still balances.
+
+**7. The time is read in the zone the statement prints**, so a document from abroad keeps its own hour rather than being shifted into the home zone; what the `timezone:` key records, and the one zone it may name, is `../ingest-tags/SKILL.md`'s.
+
+**8. A credit row is not income.** A row that credits the wallet takes a transfer's first leg, never revenue: no bank-to-wallet entry in `ledger/**` touches `revenues:*`. The pair's other leg and how the two move together are `../ingest-octopus/SKILL.md`'s.
+
+**9. A number that identifies the wallet stays out.** Wallet, card, and bank account numbers reach no journal, file name, report, or `../ingest/id_mappings.yml`. A payee line in `ledger/**` that carries one is a defect to raise, never a shape to copy.
+
+**10. An unmatched row is reported with its reason.** The report shows the row as the source renders it — its date, amount, and time — and says whether nothing matched or whether several candidates did.
+
+**11. An ambiguous row stops the batch.** Several survivors that nothing distinguishes, or a row that could belong to two months, end the run at that row: a later row confirmed against a guess inherits the guess.
 
 ## Procedure
 
-1. Name the statement, its period, the account it reports on, and the journal stream it reconciles against.
-2. Take each row in the statement's own order, with its date, time, signed amount, and printed detail.
-3. Resolve the match by rule 3, stopping at the first hit that survives rule 4.
-4. Apply a clock difference of two minutes or less and list it; hold anything larger, a moved date, and a contradicted amount for confirmation.
-5. Hand a credit's wallet side to `../ingest-octopus/SKILL.md` before moving to the next row.
-6. Report every unmatched and ambiguous row with its reason, then hand the entries this aspect cannot place to `../ingest/SKILL.md`; the bank of worked blocks is `../ingest/examples.md`.
-7. Run the check loop through `../fix-journals/SKILL.md` once the batch is settled.
+**1.** Name the statement, its period, the account it reports on, and the journal stream it reconciles against.
+
+**2.** Take each row in the statement's own order, with its date, time, signed amount, and printed detail.
+
+**3.** Resolve the match by rule 3, stopping at the first hit that survives rule 4.
+
+**4.** Apply a clock difference of two minutes or less and list it; hold anything larger, a moved date, and a contradicted amount for confirmation.
+
+**5.** Hand a credit's wallet side to `../ingest-octopus/SKILL.md` before moving to the next row.
+
+**6.** Report every unmatched and ambiguous row with its reason, then hand the entries this aspect cannot place to `../ingest/SKILL.md`; the bank of worked blocks is `../ingest/examples.md`.
+
+**7.** Run the check loop through `../fix-journals/SKILL.md` once the batch is settled.
 
 ## Worked example
 

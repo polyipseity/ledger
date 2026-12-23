@@ -13,18 +13,25 @@ A statement row, payslip, invoice, or notification that increases an asset with 
 
 ## Rules
 
-1. **Revenue or reversal.** New money is revenue. Money returning for something already bought is a reversal, posted negative to the same expense account, in the month the money arrived; it never reopens a closed month. A chargeback is a reversal.
-2. **Gross before withheld.** A payslip that prints gross and a withheld amount posts the gross to revenue and the withholding to its own declared account. A net-only figure posts what arrived, and the difference is not invented.
-3. **Interest and rewards are revenue.** A statement credit that offsets a purchase is a reversal instead; the printed wording decides, not the account.
-4. **The receiving side names the account.** The money side is the actual bank, card, or wallet account, and the revenue or reversal is the other posting.
-5. **No netting across classes.** A row holding a salary and a reimbursement for expenses advanced is two claims, each with its own account.
+**1. Revenue or reversal.** New money is revenue. Money returning for something already bought is a reversal, posted negative to the same expense account, in the month the money arrived; it never reopens a closed month. A chargeback is a reversal.
+
+**2. Gross before withheld.** A payslip that prints gross and a withheld amount posts the gross to revenue and the withholding to its own declared account. A net-only figure posts what arrived, and the difference is not invented.
+
+**3. Interest and rewards are revenue.** A statement credit that offsets a purchase is a reversal instead; the printed wording decides, not the account.
+
+**4. The receiving side names the account.** The money side is the actual bank, card, or wallet account, and the revenue or reversal is the other posting.
+
+**5. No netting across classes.** A row holding a salary and a reimbursement for expenses advanced is two claims, each with its own account.
 
 ## Procedure
 
-1. Read the printed description, the amount sign, and the account that received the money.
-2. Decide revenue or reversal from the description, and stop when the wording supports both.
-3. Pick the account from `../../instructions/accounts.instructions.md`, taking the most specific leaf the source supports.
-4. Post the money side and the revenue side with the tags `../ingest-tags/SKILL.md` requires, then hand the claim back to `ingest` for matching and the gate; the bank of worked blocks is `../ingest/examples.md`.
+**1.** Read the printed description, the amount sign, and the account that received the money.
+
+**2.** Decide revenue or reversal from the description, and stop when the wording supports both.
+
+**3.** Pick the account from `../../instructions/accounts.instructions.md`, taking the most specific leaf the source supports.
+
+**4.** Post the money side and the revenue side with the tags `../ingest-tags/SKILL.md` requires, then hand the claim back to `ingest` for matching and the gate; the bank of worked blocks is `../ingest/examples.md`.
 
 ## Worked example
 
