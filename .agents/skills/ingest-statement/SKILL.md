@@ -13,7 +13,7 @@ A bank, credit-card, or wallet statement, a bank alert, or an app history handed
 
 ## Rules
 
-**1. A row matches or reports; it never writes a new entry.** A match may change the entry's `time:`, its date, and its amount, and add its `duration:`, on the terms rules 5 and 6 set.
+**1. A row matches or reports; it never writes a new entry.** A written time takes the shape and precision `../ingest-time/SKILL.md` gives the entry. This aspect keeps which fields a match may change: the entry's `time:`, its date, its amount, and the `duration:` a row adds, on the terms rules 5 and 6 set.
 
 **2. Not every printed line is a row to match.** A running-balance column, a summary line, and an opening or closing balance row state no transaction, so nothing is matched or reported for them; a page carrying no per-transaction row at all is `../ingest-attachments/SKILL.md`'s, and a CSV or app export with none is `../ingest-import/SKILL.md`'s.
 
@@ -21,7 +21,7 @@ A bank, credit-card, or wallet statement, a bank alert, or an app history handed
 
 **4. The date-wide fallback is the weakest and never stands alone.** Two reloads of one amount a day apart are ordinary, so the fallback is confirmed by the payee, and a reload never uses it at all (`../ingest-octopus/SKILL.md`).
 
-**5. A clock difference of two minutes or less is written and reported.** A row that prints `12:34:56` against an entry holding `12:34`, or `12:36` or `12:32` against `12:34`, is applied without a question, and the table lists it with both times. A row that prints a time against an entry holding none reports it as a change to confirm, because there is no difference to measure.
+**5. A clock difference of two minutes or less is written and reported.** A row that prints `12:34:56` against an entry holding `12:34`, or `12:36` or `12:32` against `12:34`, is applied without a question at the row's printed precision under `../ingest-time/SKILL.md`, and the table still lists both times. A row that prints a time against an entry holding none reports it as a change to confirm, because there is no difference to measure.
 
 **6. Anything larger, a moved date, or a contradicted amount is confirmed first.** A time that differs by more than two minutes, a row that moves the entry's date, and an amount the row contradicts are reported with the entry's value and the row's value, and written only after the owner confirms. An amount change moves the counterpart posting with it, so the entry still balances.
 

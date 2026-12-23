@@ -13,13 +13,13 @@ A photographed receipt, a wallet or banking-app screenshot, a statement exported
 
 ## Rules
 
-**1. Only what the page prints.** Transcribe the payee text, the date, the time, the amounts, the item names, and the printed identifiers; a value you cannot point at on the page — an item, a price, a time — is not transcribed, and a plausible guess is the same defect as an invented one.
+**1. The page is the first truth.** Transcribe the printed text: payee, date, time, amounts, item names, and printed identifiers; a value you cannot point at on the page is not transcribed, and a plausible guess is the same defect as an invented one. A time the page leaves out may come only from the filename under `../ingest-time/SKILL.md`, and no other field is inferred from the filename.
 
 **2. The ledger keeps the transcription, not the image.** No attachment, page rendering, or OCR text is copied into `ledger/**` or anywhere else tracked; the scan stays where it was read, and only its text reaches the journal.
 
 **3. Identifiers come from the mapping.** Record the printed keys that `../ingest/id_mappings.yml` names for that payee, in its order. One it excludes — a bank account identifier, a constant debtor-reference token — and any bare card, wallet, or account number on the page stay out of the journal, the filename, and the report.
 
-**4. The filename is not an identifier.** A scan name never stands in for a receipt, order, or transaction id, and never becomes part of an account.
+**4. The filename is not an identifier.** A scan name never stands in for a receipt, order, or transaction id, and never becomes part of an account. The only filename role is the time source `../ingest-time/SKILL.md` defines.
 
 **5. A page can hold several transactions, and an entry several pages.** Each transaction the page prints is its own claim, and the pages of one long receipt pair as a single entry.
 
@@ -35,7 +35,7 @@ A photographed receipt, a wallet or banking-app screenshot, a statement exported
 
 **1.** Read every page, note whether it is a summary, and list the transactions it holds with the text each one prints.
 
-**2.** Transcribe the printed fields of each transaction: payee, date, time, amounts, item names, identifiers, tender.
+**2.** Transcribe the printed fields of each transaction: payee, date, amounts, item names, identifiers, tender. Settle the time through `../ingest-time/SKILL.md`.
 
 **3.** Resolve the payee (`../ingest-payee/SKILL.md`) and the printed key set (`../ingest/id_mappings.yml`), and hand the printed tender and any payment number to `../ingest-payer/SKILL.md` without recording the number.
 

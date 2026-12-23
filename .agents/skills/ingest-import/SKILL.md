@@ -15,9 +15,9 @@ A statement export, a bank alert, a platform report, an app history, or a month 
 
 **1. Locate the source before reading it.** Name the file, message, or screen, the period it covers, and the account it belongs to; a source whose period or account cannot be stated is not ready to import.
 
-**2. Parsing is mechanical.** Every field comes from the source's own characters — its date, signed amount, commodity, counterparty, and references — never from a similar entry recalled from the journal, and never rounded, retyped, or converted.
+**2. Parsing is mechanical.** Every field comes from the source's own characters (its date, signed amount, commodity, counterparty, references, and each printed time at its displayed precision), never from a similar entry recalled from the journal, and never rounded, retyped, or converted.
 
-**3. A row becomes a claim, not an entry.** A claim carries the source and its row number, the event's date and time, the signed amount and commodity, the counterparty as printed, every reference as printed, and the account the money moved through. Accounts, payees, tags, and postings are an aspect skill's to add.
+**3. A row becomes a claim, not an entry.** A claim carries the source and its row number, the event's date and time, the signed amount and commodity, the counterparty as printed, every reference as printed, and the account the money moved through. Accounts, payees, tags, and postings are an aspect skill's to add; the chosen time shape, source, and precision are `../ingest-time/SKILL.md`'s.
 
 **4. One row can be two claims.** A row that both funds a balance and applies it — a bank push into a wallet that then reloads a card — carries two timestamps and two movements, and neither is dropped.
 
@@ -31,9 +31,9 @@ A statement export, a bank alert, a platform report, an app history, or a month 
 
 **9. A CSV export is read by its header.** The column names decide what each field is, a column the file does not explain is reported rather than guessed, and the running-balance column checks the row above instead of becoming a posting.
 
-**10. An email's subject and body are prose.** The amount, the references, and the event's time are read out of its text, the message's own arrival time is not the event's time, and a token the provider repeats in every message identifies nothing.
+**10. An email's subject and body are prose.** The amount, the references, and the event's time are read out of its text, the message's own arrival time is not the event's time, and a token the provider repeats in every message identifies nothing. A filename clock supplies only the fallback time, under `../ingest-time/SKILL.md`.
 
-**11. An app export is a screen, not a ledger.** A paginated history gives the counterparty, the amount, and the printed time, often no reference at all; take what it prints and let matching work from the date, the amount, and the time.
+**11. An app export is a screen, not a ledger.** A paginated history gives the counterparty, the amount, and the printed time, often no reference at all; take what it prints and let matching work from the date, the amount, and the time. An export's run time is not the event's time, and a filename clock supplies only the fallback time, under `../ingest-time/SKILL.md`.
 
 **12. A bank push is one message and two movements, and no more than claims.** The bank-to-wallet transfer and the wallet-to-card reload carry one amount seconds apart, so this skill's parse yields two claims; when a pair is booked, how each leg is matched, and how close in time a match may be are `../ingest-octopus/SKILL.md`'s, which decides them once for every reload.
 
@@ -43,7 +43,7 @@ A statement export, a bank alert, a platform report, an app history, or a month 
 
 **1.** Name the source, its kind, its period, and the account it concerns.
 
-**2.** Extract each row mechanically and turn it into a claim carrying the fields rule 3 lists.
+**2.** Extract each row mechanically, taking each printed clock through `../ingest-time/SKILL.md`, and turn it into a claim carrying the fields rule 3 lists.
 
 **3.** Split a row that carries two movements into two claims that keep their shared reference.
 

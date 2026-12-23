@@ -5,7 +5,7 @@ description: Rules for the metadata tags on an hledger entry — which comment k
 
 # ingest-tags
 
-This aspect decides the metadata a transaction carries: the comment keys its activity requires, the order they survive formatting in, and whether a key or a value may be used at all. `ingest` owns intake, matching, the add/update/no-op decision, and the validation gate; `../../instructions/transaction-format.instructions.md` owns the comment syntax and the entry shape; `../../instructions/editing-guidelines.instructions.md` owns placement and declaration order; `../fix-journals/SKILL.md` owns the check loop. Meal timing is `../ingest-food/SKILL.md`'s and the reward postings of a fare are `../ingest-transport/SKILL.md`'s.
+This aspect decides the metadata a transaction carries: the comment keys its activity requires, the order they survive formatting in, and whether a key or a value may be used at all. `ingest` owns intake, matching, the add/update/no-op decision, and the validation gate; `../../instructions/transaction-format.instructions.md` owns the comment syntax and the entry shape; `../../instructions/editing-guidelines.instructions.md` owns placement and declaration order; `../fix-journals/SKILL.md` owns the check loop. Meal timing is `../ingest-food/SKILL.md`'s and the reward postings of a fare are `../ingest-transport/SKILL.md`'s. `../ingest-time/SKILL.md` owns `time:` and `duration:` selection and the duration math.
 
 ## When to use
 
@@ -21,11 +21,11 @@ Every transaction written into `ledger/**`, whatever the source — a receipt, a
 
 **4. `activity:` names the event, never the account.** Take a term the ledger already writes — `consumption`, `eating`, `education`, `paycheck`, `repayment`, `service`, `transfer`, `transport`, `tutoring` — rather than coining one for the row.
 
-**5. `time:` is the event's own clock.** `HH:MM` where the source prints minutes and `HH:MM:SS` where it prints seconds; a source that gives only a date omits `time:` rather than claiming midnight.
+**5. `time:` is the event clock `../ingest-time/SKILL.md` chooses.** It owns interval or timestamp, document-then-filename source order, and recorded precision; a date-only source still omits `time:`.
 
 **6. A boundary block trades `activity:` for `clopen:`.** The generated opening and closing blocks carry `clopen:` with an empty value and are never hand-written, so their keys are not yours to set.
 
-**7. Extras follow the activity, not a checklist.** `eating:` names the meal rather than the cuisine; `duration:` appears only where the source bounds both ends of the span; `rate:` only where the transaction converts one commodity into another; `posted:` only where the source's own timestamp differs from the date the entry takes.
+**7. Extras follow the activity, not a checklist.** `eating:` names the meal rather than the cuisine; `rate:` appears only where the transaction converts one commodity into another; `posted:` only where the source's own timestamp differs from the date the entry takes. `../ingest-time/SKILL.md` owns when a `duration:` exists and how it is calculated.
 
 **8. The receipt vocabulary stays on postings.** `food_or_drink:`, `item:`, `discount:`, `voucher:`, and `valid:` describe one posting and never reach a header, whereas a header's keys describe the event itself (`activity:`, `time:`, `timezone:`, `via:`, `transfer:`, `clopen:`).
 

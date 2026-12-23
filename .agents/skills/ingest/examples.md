@@ -164,7 +164,7 @@ These four transactions demonstrate the validated food transaction patterns: zer
 
 Notes: Receipt shows order time 21:45:48 → checkout ~22:21:33 = 35 minutes 45 seconds. Duration recorded in header between `activity:` and `eating:` tags.
 
-Notes: For receipts that print both an earlier order/start time and a later checkout time, use the earlier time for transaction `time:` and compute `duration:` from the earlier to later timestamp. For credit-card charges, mark the transaction pending with `!` in the header until the card payment is cleared.
+Notes: For a receipt that prints an earlier order/start time and a later checkout time, use the earlier time for transaction `time:` and compute `duration:` from the earlier to later timestamp. The document is first truth and the filename is the missing-time fallback under `../ingest-time/SKILL.md`. For credit-card charges, mark the transaction pending with `!` in the header until the card payment is cleared.
 
 #### B. TamJai SamGor with Zero-Priced Modifiers and Duration (2026-04-16)
 
@@ -600,5 +600,27 @@ The run reports the second block with its evidence and stops at that entry; the 
 ```
 
 Notes: only a duplicate and a withdrawn source delete, an incomplete entry being an update and a contradicted amount a correction; the evidence here is the source row printing once, the named journal goes to `uv run --locked -m scripts.check` once the block is gone, and a deletion that moves a generated closing block goes through `migrate` instead.
+
+## 16. Time: document first truth, filename fallback
+
+An eating receipt prints the start `12:30` at minute precision, and its filename prints the ending `12:55:10`. The entry takes `time:` from the printed start and `duration:` from the zero-padded start to the filename end:
+
+```hledger
+2025-03-06 (000-000001, 1A) Example Noodle House  ; activity: eating, duration: PT25M10S, eating: lunch, time: 12:30, timezone: UTC+08:00
+    expenses:food and drinks:dining       40.00 HKD
+    assets:cash                          -40.00 HKD
+```
+
+Notes: `time:` keeps the receipt's minute precision, while `duration:` zero-pads the omitted start seconds to `00` and subtracts `12:30:00` from `12:55:10`; the filename inherits the source's timezone. The document is first truth and the filename is the missing-time fallback under `../ingest-time/SKILL.md`.
+
+A transport receipt prints only the date `2025-03-08`, and its filename prints `19:26`. Transport is `timestamp` desired, so the entry takes the filename clock and carries no `duration:`:
+
+```hledger
+2025-03-08 public light bus  ; activity: transport, time: 19:26, timezone: UTC+08:00
+    expenses:transport:minibuses         6.50 HKD
+    assets:digital:Octopus cards:<uuid> -6.50 HKD
+```
+
+Notes: a timestamp-desired class takes the filename clock when the document prints no time, and two printed moments never turn it into an interval. The document is first truth and the filename is the missing-time fallback under `../ingest-time/SKILL.md`.
 
 For additional edge cases and tests, update `./examples.md` and notify maintainers; keep all examples non-confidential and use placeholder UUIDs and randomized IDs. A new worked example is added to the file as it stands, with no separate note beside it.

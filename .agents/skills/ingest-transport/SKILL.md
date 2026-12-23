@@ -19,7 +19,7 @@ A deduction for a bus, rail, ferry, tram, light-rail, minibus, taxi, or airplane
 
 **3. A fare carries `activity: transport`.** A points redemption from the same program is a reward transaction rather than a fare.
 
-**4. A fare has no duration.** No `duration:` goes on a fare, and a later statement row that pairs with an existing fare entry never adds one: the fare has a start and no end.
+**4. A fare is `timestamp` desired.** Only a timestamp is accepted, never a `duration:`, and a later statement row never adds one. Source selection and precision are `../ingest-time/SKILL.md`'s.
 
 **5. Each reward commodity accrues in its own pair.** An operator that credits points with the fare gets one accrual pair per reward commodity, on the same date, ordered expense, accruals, payment, revenues: `assets:accrued revenues:rewards` positive and `revenues:rewards` negative in each commodity.
 
@@ -33,7 +33,7 @@ A deduction for a bus, rail, ferry, tram, light-rail, minibus, taxi, or airplane
 
 ## Procedure
 
-**1.** Read the source and take the operator, the signed amount, the timestamp, and the tender that paid.
+**1.** Read the source and take the operator, the signed amount, the tender that paid, and the timestamp through `../ingest-time/SKILL.md`.
 
 **2.** Resolve the operator's payee, and hand an unmapped one to `../ingest-payee/SKILL.md`.
 

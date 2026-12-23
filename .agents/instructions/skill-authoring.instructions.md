@@ -14,7 +14,7 @@ applyTo: ".agents/skills/**"
 skill                      SKILL.md <= lines
 add-payee                  60
 fix-journals               150
-ingest                     160
+ingest                     165
 ingest-attachments         61
 ingest-currency            80
 ingest-food                120
@@ -28,6 +28,7 @@ ingest-platform            100
 ingest-remove              54
 ingest-statement           90
 ingest-tags                80
+ingest-time                100
 ingest-transfer            90
 ingest-transport           90
 migrate                    143
