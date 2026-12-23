@@ -29,11 +29,11 @@ A notice, export, or API record from a payment platform — Stripe, PayPal, Squa
 
 **8. A sale carries `*`; a payout carries no marker**, as every sale and payout in `ledger/**` does.
 
-**9. The event's clock, not the document's.** A document's generation stamp, an export's run time, and the day a file was downloaded are none of them the sale's or the payout's own date and time.
+**9. The event's clock, not the document's.** A document's generation stamp, an export's run time, and the day a file was downloaded are none of them the sale's or the payout's own date and time. Selection of the timestamp, the filename as second truth, and the recorded precision follow `../ingest-time/SKILL.md`.
 
 ## Procedure
 
-**1.** Read the source for the counterparty, the gross, each fee, the net, the currency, the event's timestamp, and the payout a sale settled in.
+**1.** Read the source for the counterparty, the gross, each fee, the net, the currency, and the payout a sale settled in; take the event's timestamp through `../ingest-time/SKILL.md`.
 
 **2.** Mask the counterparty, resolve its payee through `../ingest/payee_mappings.yml`, and hand a record with no mapped payee to `../ingest-payee/SKILL.md`.
 

@@ -23,11 +23,11 @@ An app history, the card's own statement, a screenshot, or an emailed receipt fo
 
 **5. A reload is matched by its own legs, never by a window.** The credit is the leg that carries the references and the card leg carries none, so the pair is found from the credit's own references, its exact date, and the card leg within a minute on either side — the two legs sit seconds apart, and a card leg that precedes its credit by under a minute is ordinary — and no reload has a second credit within two minutes. The amount usually agrees; where it does not, the wallet carried a balance and the card leg is one part of a larger push. Neither a widened purchase window nor the statement's day-wide fallback reaches a reload, and a second run of the same history finds the pair and adds nothing.
 
-**6. The reload leg takes the `duration:`.** It equals the gap between the credit and the card leg — the reloads in `ledger/**` that carry one equal it exactly — and it sits on the card leg, never on the credit, which carries none. Because it measures that gap, a later edit to either leg's `time:` leaves it stale: both legs move together, so a credit that takes the statement's seconds carries the reload leg's `duration:` along in the same change. A reload's gap is under a minute, so the meal floor that omits short durations is not this tag's rule.
+**6. A reload leg's interval is the gap between its two legs.** The `duration:` equals that gap, sits on the card leg, and never sits on the credit, which carries none; the reloads in `ledger/**` that carry one equal the gap exactly. The duration math and precision are `../ingest-time/SKILL.md`'s. Both legs move together, so a credit that takes the statement's seconds carries the reload leg's `duration:` along in the same change, and a later edit to either leg's `time:` leaves the old value stale. A reload's gap is under a minute, so the meal floor that omits short durations is not this tag's rule.
 
 **7. An existing entry is updated, never rewritten.** When a row adds only a `duration:`, add it and change nothing else; where it sits in the comment is the formatter's, and `../ingest-tags/SKILL.md` gives the order. A `duration:` that already exists is left alone even when the row suggests another value.
 
-**8. Seconds replace a coarser time.** The app prints `HH:MM:SS` where the entry may hold `HH:MM`, so the finer time is written. A change of more than two minutes, or a date, is reported and confirmed first, as `../ingest-statement/SKILL.md` requires.
+**8. A finer printed time replaces a coarser one.** The app prints `HH:MM:SS` where the entry may hold `HH:MM`, so the finer time is written under `../ingest-time/SKILL.md`'s precision rule. A change of more than two minutes, or a date, is reported and confirmed first, as `../ingest-statement/SKILL.md` requires.
 
 **9. Update first, then add, in one run.** These are two actions rather than two sittings: every row is checked against the journal before any new entry is written, and a row that ends in an add is no evidence that the update action found nothing.
 
@@ -49,9 +49,9 @@ An app history, the card's own statement, a screenshot, or an emailed receipt fo
 
 **4.** Match and update a purchase through `../ingest-statement/SKILL.md`'s order, then hand the block to `../ingest/SKILL.md` for the action decision; the bank of worked blocks is `../ingest/examples.md`.
 
-**5.** Find the credit a reload shares, then update or book both legs by rules 4–6 and 13.
+**5.** Find the credit a reload shares, then update or book both legs by rules 4–6 and 13, with the gap's `duration:` from `../ingest-time/SKILL.md`.
 
-**6.** Write the `duration:` and the finer time only on the fields the row actually adds.
+**6.** Write the finer time and the `duration:` through `../ingest-time/SKILL.md`, only on the fields the row actually adds.
 
 **7.** Report every row as updated, added, unchanged, or stopped, and run the check loop through `../fix-journals/SKILL.md`.
 
