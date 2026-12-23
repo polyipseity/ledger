@@ -28,6 +28,7 @@ ingest-platform            100
 ingest-remove              54
 ingest-statement           90
 ingest-tags                80
+ingest-time                100
 ingest-transfer            90
 ingest-transport           90
 migrate                    143

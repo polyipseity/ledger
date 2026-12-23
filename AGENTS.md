@@ -42,7 +42,7 @@ The boundary tool is `scripts/clopen.py`, and it holds two commands. `close` is 
 
 ## Skills
 
-Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, and treat its stop-and-ask list as binding rather than guessing. `ingest` routes to the fifteen `ingest-*` aspects, covering transaction classes and receipt payer decisions.
+Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, and treat its stop-and-ask list as binding rather than guessing. `ingest` routes to the sixteen `ingest-*` aspects, covering transaction classes and receipt payer decisions.
 
 - `add-payee`: register a payee, or its confidential UUID, in the prelude in strict lexicographic order.
 - `fix-journals`: turn one failing journal check into the smallest edit that makes it pass.
@@ -60,6 +60,7 @@ Each row is a directory under `.agents/skills/`; read its `SKILL.md` in full, an
 - `ingest-remove`: removing a wrong entry: its evidence, the balances that depend on it, and the report that restores it.
 - `ingest-statement`: matching a statement row to an entry that exists: the match order and the rows that stop the batch.
 - `ingest-tags`: the comment keys an entry requires, the order they keep, and the prelude line that makes one legal.
+- `ingest-time`: the time shape (interval or timestamp), document-then-filename source order, recorded precision, and duration calculation.
 - `ingest-transfer`: the owner's own accounts: the two sides of a movement, one claim for a movement printed twice, and the fee that posts on its own.
 - `ingest-transport`: fares, tolls, and transit reward accruals: the mode account and the cases that carry no duration.
 - `migrate`: close a month and open the next, and repair a boundary chain that is already broken.
