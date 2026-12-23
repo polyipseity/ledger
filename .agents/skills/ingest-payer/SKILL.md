@@ -5,51 +5,51 @@ description: Rules for deciding whether a receipt's payment is the owner's and w
 
 # ingest-payer
 
-This aspect decides whether a receipt's payment is the owner's and which account settles it. It chooses the lookup for a printed number and tests whether the journals prove a mapped account. The payer is the person or account that paid.
+This skill decides if the owner paid a slip and which account pays the bill. It picks the search for a number on the slip and tests if the ledger can prove an account from the map. The payer is the person or account that paid.
 
-Merchant names and UUID masking belong to `../ingest-payee/SKILL.md`. Page text belongs to `../ingest-attachments/SKILL.md`. Other-person expense shapes belong to `../ingest-lending/SKILL.md`. Secret custody belongs to `../../instructions/security.instructions.md`. The command surface is `../../../secrets/README.md`. The surrounding flow belongs to `../ingest/SKILL.md`.
+For name and mask, see `../ingest-payee/SKILL.md`. For page text, see `../ingest-attachments/SKILL.md`. For a cost shape with another person, see `../ingest-lending/SKILL.md`. For who may hold a secret, see `../../instructions/security.instructions.md`. For how to run a secret command, see `../../../secrets/README.md`. For the full flow, see `../ingest/SKILL.md`.
 
 ## When to use
 
-A receipt prints a tender or any printed number, and the source does not supply the paying account. This aspect decides whether the owner paid and which account settles the bill before the block is written. A receipt paid by another person leaves here for `../ingest-lending/SKILL.md`.
+A slip has a tender or a number on it, and the source does not give the paying account. This skill settles if the owner paid and which account must pay the bill before the block is written. Send a slip paid by another person to `../ingest-lending/SKILL.md`.
 
 ## Rules
 
-**1. The payer is the person or account that paid.** `../ingest-payee/SKILL.md` stays the merchant side, and this aspect settles who paid and which account settles the bill. Read the printed payment method (tender) and any printed number off the receipt; `../ingest-attachments/SKILL.md` owns the page text.
+**1. The payer is the person or account that paid.** For the merchant side, see `../ingest-payee/SKILL.md`. This skill must settle who paid and which account must pay the bill. Read the way the bill was paid (the tender) and any number on the slip. For page text, see `../ingest-attachments/SKILL.md`.
 
-**2. The printed number chooses one literal lookup.** A full printed value uses `bun run secrets reverse <value>`. A printed trailing part of at least 4 characters uses `bun run secrets reverse --suffix <value>`. For a printed leading part of at least 4 characters, use `bun run secrets reverse --prefix <value>`. A printed value of at least 6 characters with an uncertain reading uses `bun run secrets reverse --near <value>`. The edge lookups match literally and return UUID keys only in mapping order. Exact reverse returns every matching key, and near matching scores from 6 characters while skipping values under 6.
+**2. Pick one exact search for the number on the slip.** Run `bun run secrets reverse <value>` for a full value. Take `bun run secrets reverse --suffix <value>` for a tail of at least four. Use `bun run secrets reverse --prefix <value>` for a head of at least four. When you are not sure of the read, run `bun run secrets reverse --near <value>` for a value of at least six. A head or tail search must match the print as written and can give only `UUID` keys in map order. The exact search can give every match. Use a near search for six or more and skip any value under six.
 
-**3. Lookups take the printed characters as they are.** Pass the literal printed characters and never add or strip characters on the mapping side; no mask or separator is normalized. A leading or trailing part under its floor is unusable. Never record the printed number itself: a lookup returns UUID keys alone, and a printed number that no mapping covers stops the receipt and asks.
+**3. Keep the print exact.** Pass the exact print as the needle; never trim or pad it to force a match, and do not normalize a mask or separator. A head or tail under its floor cannot be used. Never record the number itself: a search can give only `UUID` keys, and a number that no map covers must stop the slip and ask.
 
-**4. The journal-frequency test proves ownership.** A UUID counts as the owner's only when it passes this test. In the 12 months ending at the receipt's month, the UUID must appear as the paying posting under the account tree of the printed tender. It must do so in at least 3 distinct transactions across at least 2 months. Exclude `opening balances` and `closing balances` rows and reward or points accounts. A single sighting, a boundary-only posting, a tie between accounts, or the latest entry alone is not proof.
+**4. Use the frequency test to prove the owner.** A `UUID` counts for the owner only when it does pass this test. In the twelve months that end at the month on the slip, the `UUID` must be the paying posting under the account tree of the tender on the slip. It must do so in at least three separate entries across at least two months. Leave out any `opening balances` or `closing balances` row, and any reward or points account. One sighting, a posting only at the boundary, a tie between accounts, or the last entry alone is not proof.
 
-**5. Several keys are reduced by the frequency test.** When a lookup returns several keys, apply the frequency test to all of them. A candidate is usable only when exactly one key survives. No key, several keys that do not reduce to one, or a failed daemon stops the receipt and asks.
+**5. The frequency test can cut more than one key to one.** When a search can give more than one key, run the test on each. Use a key only when one is left. No key, more than one key that does not cut to one, or a daemon that is not up must stop the slip and ask.
 
-**6. Another person paid, so ask before writing.** Ask who paid. Route the booking to `../ingest-lending/SKILL.md`, using shape `(b)` when another person paid or the shape its rules select when the owner will repay. Ask the person and the split when the source does not state them, and ask whether the owner will repay when the source leaves that unclear. If no lending shape fits the receipt, stop and ask instead of inventing one.
+**6. Ask who paid when another person paid, before you write.** Ask who paid. Send the booking to `../ingest-lending/SKILL.md`, with shape `(b)` when another person paid, or the shape its rules give when the owner will repay. Ask for the person and the split when the slip does not give them, and ask if the owner will repay when the slip does not make that clear. If no lending shape fits the slip, stop and ask instead of making one up.
 
-**7. No usable number falls back to the tender and the threshold.** Without a usable number, use the printed tender. An amount strictly above 50.00 HKD (or equivalent) asks the owner; 50.00 HKD or less assumes personal and selects the account the frequency test proves. For another currency, use the receipt's printed HKD equivalent or a rate already recorded in the ledger near that date. With neither, treat the amount as above the threshold and ask. An unknown tender asks regardless of amount. `assets:cash` is the single declared cash account and needs no UUID frequency test, yet the amount rule still applies when no number exists.
+**7. A slip with no number to search falls back to the tender and the `50.00 HKD` threshold.** Without a number you can use, use the tender on the slip. An amount more than `50.00 HKD` (or the same in another currency) must ask the owner; `50.00 HKD` or less assumes personal; pick the account the test can prove. For money in another currency, use the `HKD` equal on the slip or a rate already in the ledger near that date. With neither, treat the amount as above the cap and ask. An unknown tender must ask no matter the amount. `assets:cash` is the one cash account in the prelude and needs no `UUID` frequency test, yet the amount rule still holds when no number is there.
 
-**8. Value lookups use the daemon, not a local decrypt.** Follow `../../instructions/security.instructions.md` for secret custody and `../../../secrets/README.md` for the command surface. When the daemon is unavailable or locked, the receipt stops and asks, with no fallback guess.
+**8. Use the daemon, not a local decrypt, to search a value.** Follow `../../instructions/security.instructions.md` for secret custody and `../../../secrets/README.md` for the command list. When the daemon is not up or is locked, the slip must stop and ask, with no guess to fall back on.
 
-**9. The run reports the result, never the number.** Write `payment resolved by mapping` when the mapping proved the account. Write `payment assumed personal under threshold` when the threshold assumed it. A stopped receipt gets one report bullet tied to its source row. Never report the printed number or any secret value.
+**9. Report what the run found, never the number.** Write `payment resolved by mapping` when the map gave the account. Write `payment assumed personal under threshold` when the cap set it. For a slip that must stop, add one report bullet for its source row. Never report the number on the slip or any secret value.
 
 ## Procedure
 
-**1.** Read the receipt's printed tender and any printed number. Take the receipt's amount and currency, and the date, as printed; take page text from `../ingest-attachments/SKILL.md` for a page.
+**1.** Read the tender and any number on the slip. Take the amount and currency, and the date, as written; take page text from `../ingest-attachments/SKILL.md` for a page.
 
-**2.** When the number is searchable, run the lookup rule 2 names with the literal printed characters, and read only the UUID keys the command returns.
+**2.** When the number is one you can search, use the search from rule 2 on the exact print. Read only the `UUID` keys the command can give.
 
-**3.** Apply the frequency test to every returned key and keep a candidate only from a unique survivor. No key, several keys that do not reduce to one, a key that fails the test, or an unavailable daemon stops the receipt and asks.
+**3.** Run the frequency test on every key it can give, and keep a key only when one is left. No key, or more than one key that does not cut to one, must stop the slip and ask. A key that does not pass the test, or a daemon that is not up, must also stop the slip and ask.
 
-**4.** Route a receipt paid by another person through `../ingest-lending/SKILL.md` and rule 6 before any owner account is chosen.
+**4.** Send a slip paid by another person through `../ingest-lending/SKILL.md` and rule 6 before you pick any owner account.
 
-**5.** With no usable number, apply the printed tender and the threshold; a known tender at or below 50.00 HKD assumes personal, and anything else asks.
+**5.** With no number you can use, use the tender on the slip and the cap. Treat a known tender at or below `50.00 HKD` as personal, and ask on anything else.
 
-**6.** Select the account only from the recurring matching candidate, and report the mapping match or the assumed threshold as rule 9 words it. Hand the block to `../ingest/SKILL.md`; the check loop is `../fix-journals/SKILL.md`.
+**6.** Pick the account only from the one key the test left, and report a map match or the assumed cap with the words in rule 9. Hand the block to `../ingest/SKILL.md`; the check loop is `../fix-journals/SKILL.md`.
 
 ## Worked example
 
-A bakery receipt prints an Octopus tender and a total of 38.00 HKD, with no printed number. The tender is known and the amount is at or below 50.00 HKD, so the run reports `payment assumed personal under threshold`. The Octopus card whose postings recur through the journals settles the bill.
+A bakery slip for `38.00 HKD` has an Octopus tender and no number on it. The tender is known and the amount is at or below `50.00 HKD`, so the run must report `payment assumed personal under threshold`. The Octopus card whose postings recur through the ledger pays the bill.
 
 ```hledger
 2025-03-04 Example Bakery  ; activity: eating, time: 12:30, timezone: UTC+08:00
@@ -57,16 +57,24 @@ A bakery receipt prints an Octopus tender and a total of 38.00 HKD, with no prin
     assets:digital:Octopus cards:<uuid>    -38.00 HKD
 ```
 
-A searchable printed number instead resolves through the literal lookup and reports `payment resolved by mapping`, while a receipt paid by another person asks who paid and routes to `../ingest-lending/SKILL.md`.
+For a number on the slip, run the exact search and report `payment resolved by mapping`. When another person paid the slip, ask who paid and go to `../ingest-lending/SKILL.md`.
 
 ## Stop and ask
 
-- A searchable number that returns no unique mapping match, including several keys the frequency test does not reduce to one.
-- A daemon that is unavailable or locked.
-- A matched key that is not the owner's or does not recur in the journals.
-- No frequent account, or several tied accounts, for the tender.
+- A number you can search with no single map match, or more than one key the test cannot cut to one.
+
+- A daemon that is down or locked.
+
+- A match that is not the owner or does not come back in the ledger.
+
+- No frequent account, or more than one account in a tie, for the tender.
+
 - An unknown tender.
-- An amount over the threshold with no usable number.
-- A non-HKD amount with no printed equivalent and no rate in the ledger near that date.
-- A person unnamed, or a split or repayment that is unclear.
-- A printed number that no mapping covers.
+
+- An amount over the cap with no usable number.
+
+- Money not in `HKD` with no equal on the slip and no rate in the ledger near that date.
+
+- A person the slip does not name, or a split or plan to repay that is not clear.
+
+- A number that no map covers.

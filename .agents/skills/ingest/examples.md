@@ -601,16 +601,4 @@ The run reports the second block with its evidence and stops at that entry; the 
 
 Notes: only a duplicate and a withdrawn source delete, an incomplete entry being an update and a contradicted amount a correction; the evidence here is the source row printing once, the named journal goes to `uv run --locked -m scripts.check` once the block is gone, and a deletion that moves a generated closing block goes through `migrate` instead.
 
-## 16. Payer resolution: no usable number under the threshold
-
-A bakery receipt prints an Octopus tender and a total of 38.00 HKD. It prints no payment number. The tender is known and the amount is at or below 50.00 HKD, so the payment is assumed personal and the run reports `payment assumed personal under threshold`. The recurring Octopus card settles the bill.
-
-```hledger
-2025-03-04 Example Bakery  ; activity: eating, time: 12:30, timezone: UTC+08:00
-    expenses:food and drinks:snacks         38.00 HKD
-    assets:digital:Octopus cards:<uuid>    -38.00 HKD
-```
-
-Notes: a searchable printed number goes through the literal lookup in `../ingest-payer/SKILL.md` and reports `payment resolved by mapping` instead. A receipt paid by another person follows the Sushiro shared-bill example above and `../ingest-lending/SKILL.md`. No printed number is recorded either way.
-
 For additional edge cases and tests, update `./examples.md` and notify maintainers; keep all examples non-confidential and use placeholder UUIDs and randomized IDs. A new worked example is added to the file as it stands, with no separate note beside it.
