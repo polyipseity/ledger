@@ -6,7 +6,7 @@ applyTo: "**/*.journal"
 
 # Transaction format
 
-This file is the syntax canon: the shape of a transaction and of the postings inside it. What one class of transaction must carry is its aspect skill's (`../skills/ingest/SKILL.md` routes), the comment keys and the order the formatter leaves them in are `../skills/ingest-tags/SKILL.md`'s, an account's meaning is `accounts.instructions.md`'s, where an entry sits is `editing-guidelines.instructions.md`'s, and the command list is `AGENTS.md`'s.
+This file is the syntax canon: the shape of a transaction and of the postings inside it. What one class of transaction must carry is its aspect skill's (`../skills/ingest/SKILL.md` routes), the comment keys and the order the formatter leaves them in are `../skills/ingest-tags/SKILL.md`'s, time and duration values are `../skills/ingest-time/SKILL.md`'s, an account's meaning is `accounts.instructions.md`'s, where an entry sits is `editing-guidelines.instructions.md`'s, and the command list is `AGENTS.md`'s.
 
 ## The block
 

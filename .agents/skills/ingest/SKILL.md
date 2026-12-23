@@ -7,11 +7,11 @@ description: Ingest financial source material (receipt, invoice, email, statemen
 
 This file takes one page from outside and settles what it becomes in the book. It finds which record fits a row, picks one of four choices, and sets what the run reports.
 
-This file has intake and matching. It also has the choice for each row and the batch rule. It has the rule for a page no routing table row names and for a later page. The workspace and the gate below are in it too. The accounting shape and the rules for decisions on each class of transactions and receipt payer case belong to the fifteen aspect skills beside it. Those skills are reached through the routing table rather than restated here. The syntax rule is in `../../instructions/transaction-format.instructions.md`; the way to edit is in `../../instructions/editing-guidelines.instructions.md`; and what to run is in `../../../AGENTS.md`.
+This file has intake and matching. It also has the choice for each row and the batch rule. It has the rule for a page no routing table row names and for a later page. The workspace and the gate below are in it too. The accounting shape and the rules for decisions on each class of transactions and receipt payer case belong to the sixteen aspect skills beside it. Time identification is `../ingest-time/SKILL.md`'s. Those skills are reached through the routing table rather than restated here. The syntax rule is in `../../instructions/transaction-format.instructions.md`; the way to edit is in `../../instructions/editing-guidelines.instructions.md`; and what to run is in `../../../AGENTS.md`.
 
 ## Inputs and claims
 
-Before anything is written, take this field list off the page and note for each field whether the page wrote it or left it out. The list is the date, the time and how exact it is written, plus the signed amount and what it is counted in. It holds who paid or who was paid as written. It also has each printed line, every written number and the way the row came in. That way is the app, bank or card page, alert, email or page that made it.
+Before anything is written, take this field list off the page and note for each field whether the page wrote it or left it out. The list is the date, the signed amount and what it is counted in. It also carries every printed time candidate and whether it shows minutes or seconds, plus any clock in the filename. `../ingest-time/SKILL.md` chooses what the entry records. It holds who paid or who was paid as written. It also has each printed line, every written number and the way the row came in. That way is the app, bank or card page, alert, email or page that made it.
 
 **The way the bill was paid and its written number join that field list.** Take both as the page has them and note when one is out.
 
@@ -46,7 +46,7 @@ The run does the same thing if you do it twice. If you go over the same page aga
 
 ## Later documents
 
-When a page after the first fills in, fixes or goes against a record the first page made, change the record rather than make a copy. The more specific source wins a field, on the confirmation the owning aspect requires. A statement wins the time, the date and the amount it prints. A receipt wins the items and the printed venue. Confirmations win the time.
+When a page after the first fills in, fixes or goes against a record the first page made, change the record rather than make a copy. The more specific source wins a field, on the confirmation the owning aspect requires. A statement wins the time, the date and the amount it prints. A receipt wins the items and the printed venue. Confirmations win the time. The time shape and precision are `../ingest-time/SKILL.md`'s.
 
 Two pages just as exact that disagree stop the row. When the run does a fix, list it as an `update` in the report with the value before and after. Keep the old value in the workspace so the owner can see what it was and why. A date change across a month boundary has the same yes as any other date change. If the closed month loses the record, run the boundary fix `../migrate/SKILL.md` has. A change there breaks the closing block and the opening that comes after it.
 
@@ -58,7 +58,7 @@ Two pages just as exact that disagree stop the row. When the run does a fix, lis
 
 Check each match on those keys. A match that is off on the date by more than a day is not a match. A row with no match is an `add`. When a match is one day out and its amount is not the same, the result is an `add` too. Correct an amount only on the same day. If a match has the same name and date while the amount is not the same, `../ingest-statement/SKILL.md` rules: say both numbers and write it only on a yes. One that has the same date and amount while the name is not the same stops the row instead, because one of the two is wrong.
 
-**3.** Match the time by the range its class gives: the written minute for transport, and ±90 minutes from the written time for dining and shopping. A bank row uses the weaker order `../ingest-statement/SKILL.md` has. A reload is never matched by a window at all (`../ingest-octopus/SKILL.md`).
+**3.** Match the time by the range its class gives: the written minute for transport, and ±90 minutes from the written time for dining and shopping. The time used for the class window is the one `../ingest-time/SKILL.md` selects. A bank row uses the weaker order `../ingest-statement/SKILL.md` has. A reload is never matched by a window at all (`../ingest-octopus/SKILL.md`).
 
 **4.** Read the header line of each match still in play before you act. Never act on a read from earlier in the run.
 
@@ -81,10 +81,11 @@ Check each match on those keys. A match that is off on the date by more than a d
 | a move between the owner's own accounts, or a card payment | `../ingest-transfer/SKILL.md` |
 | an unknown merchant name, an alias, or a UUID question | `../ingest-payee/SKILL.md` |
 | a tag, a comment key, or a posting's shape | `../ingest-tags/SKILL.md` |
+| the time to record, an interval or timestamp, or a filename carrying a clock | `../ingest-time/SKILL.md` |
 | a photo, PDF, screenshot, or the OCR text taken from one | `../ingest-attachments/SKILL.md` |
 | an existing entry to delete | `../ingest-remove/SKILL.md` |
 
-Read this file, then only the aspects the routing table names. A picture of a receipt routes to `../ingest-attachments/SKILL.md` for the page. It also routes to `../ingest-food/SKILL.md` when print lines exist, and to `../ingest-payer/SKILL.md` when a tender prints. A wallet row routes twice as well: `../ingest-statement/SKILL.md` for the credit and `../ingest-octopus/SKILL.md` for the card leg. Never read every aspect at once. A rule that holds for one kind of record belongs in that aspect, not here.
+Read this file, then only the aspects the routing table names. Every claim also routes to `../ingest-time/SKILL.md` before a block is written. A picture of a receipt still routes to `../ingest-attachments/SKILL.md` for the page. It also routes to `../ingest-food/SKILL.md` when print lines exist, and to `../ingest-payer/SKILL.md` when a tender prints. A wallet row routes twice as well: `../ingest-statement/SKILL.md` for the credit and `../ingest-octopus/SKILL.md` for the card leg. Never read every aspect at once. A rule that holds for one kind of record belongs in that aspect, not here.
 
 ## A page no aspect covers
 
@@ -118,7 +119,7 @@ One table for each run, in page order. It holds one row for each page row, and a
 | payee | the payee line as written: printed identifiers first, the declared payee after |
 | amount | the signed amount and commodity, as the journal writes it |
 | file | `ledger/<year>/<year>-<month>/<name>.journal` |
-| note | one clause: what an update changed, or why a row stopped |
+| note | one clause: what an update changed, why a row stopped, or the named filename-derived time or timestamp fallback |
 
 Every change the run makes goes in the table. A clock time off by two minutes or less is written without asking and still shown. More than two minutes goes in with what it was and what it is now. A moved date or an amount the page says is different also goes in with what it was and what it is now. Each still needs `../ingest-statement/SKILL.md` to say yes.
 
