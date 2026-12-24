@@ -71,8 +71,15 @@
   orders:
     - [transaction_id, table_number]
   regex:
-    transaction_id: "[0-9A-Z]{10,}"
     table_number: "\\d{1,4}"
+    transaction_id: "[0-9A-Z]{10,}"
+
+"Genki Sushi":
+  orders:
+    - [receipt_id, table_number]
+  regex:
+    receipt_id: "\\d{3}-\\d{5}"
+    table_number: "\\d{1,3}"
 
 "Jollibee":
   orders:
@@ -223,6 +230,13 @@
   regex:
     transaction_id: "\\d{10}"
 
+"一團餃子":
+  orders:
+    - [receipt_id, table_number]
+  regex:
+    receipt_id: "\\d{3}-\\d{4}"
+    table_number: "\\d{1,3}"
+
 "台蔡滷肉飯":
   orders:
     - [receipt_id, table_number]
@@ -258,8 +272,16 @@
   orders:
     - [transaction_id, table_number]
   regex:
-    transaction_id: "\\d{6}"
     table_number: "\\d{1,3}"
+    transaction_id: "\\d{6}"
+
+"川味美食":
+  orders:
+    - [receipt_id, call_number, table_number]
+  regex:
+    call_number: "\\d{1,4}"
+    receipt_id: "S\\d{18}"
+    table_number: "\\d{1,3} [A-Z]"
 
 "快樂小羊火鍋餐廳":
   orders:
