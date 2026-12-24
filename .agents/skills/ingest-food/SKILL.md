@@ -19,13 +19,13 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 **3. Keep a charge apart.** A service charge, a charge to bring the food or a tip is its own `expenses:food and drinks:fees` posting with its words from the print. Never put it into a line.
 
-**4. A change joins its line; a line does not join another.** A change to how the dish is made joins its base line inside one tag through `+` (`奶茶 + 多奶`). A modifier never stands alone. Two dishes at full price never join with `+`. For how the tags on one line are separated, see `../ingest-tags/SKILL.md`.
+**4. A change joins its line; a line does not join another.** A change to how the dish is made, and a chosen option such as a dumpling filling, joins its base line inside one tag through `+` (`奶茶 + 多奶`, `餃子 + 大白菜牛肉`). A modifier never stands alone. Two dishes at full price never join with `+`. For how the tags on one line are separated, see `../ingest-tags/SKILL.md`.
 
-**5. Drop the markers, keep the name.** Drop an order or service mark (`配`, `堂食`, `外賣`, `自取`, the set mark `餐`, `(早)`/`(午)`/`(晚)`, a stray leading `+`). Every other character on the print is the name, with the code on the line included (`091421 LA BOULANGERIE BREAD`).
+**5. Drop the markers, keep the name.** Drop an order or service mark (`配`, `堂食`, `外賣`, `自取`, the set mark `餐`, `(早)`/`(午)`/`(晚)`, a sub-line mark such as `**`, a stray leading `+`). Every other character on the print is the name, with the code on the line included (`091421 LA BOULANGERIE BREAD`).
 
 **6. Read a misprint as the dish.** A name on the print that is a typo of the dish is written as the dish, and `易通粉` is `湯通粉`. Put the fix in the entry, never in `../ingest/food_translations.yml`, since that file is for another language, while this fixes a slip of the press. A cryptic short form on the print is the name: keep it as printed rather than expanding it into the dish.
 
-**7. Split what the print splits.** A `・` between names, a slip sub-line prefix (`--`, `+`) or a `配` link between two dish names each give a separate line, not one joined name.
+**7. Split what the print splits.** A `・` between names, a slip sub-line prefix (`--`, `+`, `**`) or a `配` link between two dish names each give a separate line, not one joined name.
 
 **8. Write a count with `×`.** Write a count as `×` and a digit (`火腿 ×2`). For how a tag value holds a `"` or a comma, see the quote rule in `../ingest-tags/SKILL.md`.
 
