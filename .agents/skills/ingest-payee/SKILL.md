@@ -13,7 +13,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 ## Rules
 
-**1. The table decides, and there is one table.** `../ingest/payee_mappings.yml` holds one alias per printed spelling, several of them resolving to a payee other aliases share, and every target is declared in `preludes/*.journal`. A printed name resolves through it, and an alias does not survive into a journal: `麥當勞`, `大家樂`, and `759阿信屋` appear in no header, because an alias is a lookup key rather than a payee.
+**1. The table decides, and there is one table.** `../ingest/payee_mappings.yml` holds one alias per printed spelling, several of them resolving to a payee other aliases share, and every target is declared in `preludes/*.journal`. Before the lookup, a branch name, region, or terminal code on the printed name is ignored: the remaining name is what resolves, and no branch name, region, or terminal code appears as an alias in `payee_mappings.yml`. A printed name resolves through it, and an alias does not survive into a journal: `麥當勞`, `大家樂`, and `759阿信屋` appear in no header, because an alias is a lookup key rather than a payee.
 
 **2. An unmatched name stops that entry until the owner names its target.** A guess writes nothing: once the owner confirms a target, the alias joins `payee_mappings.yml` in the same change when that target is already declared, and goes through `../add-payee/SKILL.md` when it is not. `../ingest-octopus/SKILL.md` defers to this rule.
 
@@ -29,13 +29,13 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 **8. A UUID payee that prints identifiers needs its own entry.** The mapping's key is the payee string, so some entries are keyed by a UUID.
 
-**9. An identifier the mapping expects and the source lacks is written as one `?` per character of its width, after any known literal prefix, with a lone `?` when the width is unknown.** The gap stays visible in the payee line instead of shortening the group, and an identifier the source prints beyond the expected slots is carried after them.
+**9. An identifier the mapping expects and the source lacks is written as one `?` per character of its width, after any known literal prefix, with a lone `?` when the width is unknown.** The gap stays visible in the payee line instead of shortening the group, and an identifier the source prints beyond the expected slots is carried after them. An identifier the print partly obscures keeps its visible characters and takes one `?` per hidden character.
 
 **10. A number that identifies the account is not an identifier.** Wallet, card, and bank numbers never enter a payee line or an `id_mappings.yml` key, whatever else `../ingest-statement/SKILL.md` excludes them from; a receipt number and a card number can look alike, and the mapping's regex hints are not licence to record the second.
 
 **11. The table stays sorted and deduplicated, and a new id mapping is the owner's to confirm.** The aliases ascend by alias, so a new one is inserted at its sorted place rather than appended or grouped under its source; rule 4 forbids an identity alias, rule 2 governs a new one, and an `id_mappings.yml` entry is written only once the owner confirms its order and shape.
 
-**12. The payee is written exactly as declared.** No branch, region, or terminal code is appended to it, and a name the declaration already carries is not stripped of it.
+**12. The payee is written exactly as declared.** A branch name, region, or terminal code on the printed name is ignored before the lookup per rule 1, never appended to the payee or made a second declaration, and a name the declaration already carries is not stripped of it.
 
 ## Procedure
 

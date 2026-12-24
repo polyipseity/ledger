@@ -17,7 +17,7 @@ Before anything is written, take this field list off the page and note for each 
 
 **One row from a page is one claim**, and the claim is only what that field list has. `../ingest-import/SKILL.md` turns a file, email or history into claims. A row with two moves is two claims.
 
-**Write the marks on the page as they are.** A mark you cannot see is not changed into one you can see. Do not fill in a short name. A field the page does not have is out and is in the report. A good guess is as wrong as a value you made up.
+**Write the marks on the page as they are.** A mark you cannot see is not changed into one you can see. Do not fill in a short name. A field the page does not have is out and is in the report. A good guess is as wrong as a value you made up. A branch name, region, or terminal code on a printed merchant is ignored before the payee lookup, so it enters neither the payee nor `./payee_mappings.yml`, and Octopus is the Octopus app wallet while Octopus cards is the physical card.
 
 **A row has no account work yet.** The account, name, tag and line are for the file that owns them to add. The state mark is for `../../instructions/transaction-format.instructions.md` to set.
 
@@ -153,7 +153,7 @@ Settle a new shop or alias or number shape or line name in the same change that 
 
 ## Data files
 
-- In `./payee_mappings.yml`, each printed name maps to a payee the preludes declare, one target unless the row separates several payees.
+- In `./payee_mappings.yml`, each printed name without its branch, region, or terminal code maps to a payee the preludes declare, one target unless the row separates several payees.
 - Each mapped payee's number order lives in `./id_mappings.yml`, with regex hints for the shapes it accepts.
 - Item translations live in `./food_translations.yml`, added only with the owner's approval.
 - The shared bank of worked examples lives in `./examples.md`, one for each shape the aspects describe. Read the case matching the aspect before writing rather than building it again from a finished record.

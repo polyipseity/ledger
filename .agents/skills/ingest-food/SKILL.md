@@ -23,7 +23,7 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 **5. Drop the markers, keep the name.** Drop an order or service mark (`配`, `堂食`, `外賣`, `自取`, the set mark `餐`, `(早)`/`(午)`/`(晚)`, a stray leading `+`). Every other character on the print is the name, with the code on the line included (`091421 LA BOULANGERIE BREAD`).
 
-**6. Read a misprint as the dish.** A name on the print that is a typo of the dish is written as the dish, and `易通粉` is `湯通粉`. Put the fix in the entry, never in `../ingest/food_translations.yml`, since that file is for another language, while this fixes a slip of the press.
+**6. Read a misprint as the dish.** A name on the print that is a typo of the dish is written as the dish, and `易通粉` is `湯通粉`. Put the fix in the entry, never in `../ingest/food_translations.yml`, since that file is for another language, while this fixes a slip of the press. A cryptic short form on the print is the name: keep it as printed rather than expanding it into the dish.
 
 **7. Split what the print splits.** A `・` between names, a slip sub-line prefix (`--`, `+`) or a `配` link between two dish names each give a separate line, not one joined name.
 

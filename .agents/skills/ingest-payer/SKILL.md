@@ -15,7 +15,7 @@ A slip has a tender or a number on it, and the source does not give the paying a
 
 ## Rules
 
-**1. The payer is the person or account that paid.** For the merchant side, see `../ingest-payee/SKILL.md`. This skill must settle who paid and which account must pay the bill. Read the way the bill was paid (the tender) and any number on the slip. For page text, see `../ingest-attachments/SKILL.md`.
+**1. The payer is the person or account that paid.** For the merchant side, see `../ingest-payee/SKILL.md`. This skill must settle who paid and which account must pay the bill. Read the way the bill was paid (the tender) and any number on the slip. For page text, see `../ingest-attachments/SKILL.md`. `assets:digital:Octopus` is the Octopus app wallet and `assets:digital:Octopus cards` the physical card; they are separate accounts, so the tender names which one paid.
 
 **2. Pick one exact search for the number on the slip.** Run `bun run secrets reverse <value>` for a full value. Take `bun run secrets reverse --suffix <value>` for a tail of at least four. Use `bun run secrets reverse --prefix <value>` for a head of at least four. When you are not sure of the read, run `bun run secrets reverse --near <value>` for a value of at least six. A head or tail search must match the print as written and can give only `UUID` keys in map order. The exact search can give every match. Use a near search for six or more and skip any value under six.
 

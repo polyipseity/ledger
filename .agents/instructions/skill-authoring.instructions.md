@@ -40,7 +40,7 @@ migrate                    143
 
 **Assets.** Every file beside a `SKILL.md` is named in that `SKILL.md`, or the documentation test fails, and shared data lives in `.agents/skills/ingest/` for its siblings to reach as `../ingest/<file>`.
 
-**Data files.** A `payee_mappings.yml` value is a list of one or more payees the preludes declare, never an identity mapping and never an undeclared target; `id_mappings.yml` holds each payee's identifier orders and shape hints; `food_translations.yml` holds item-name translations alone.
+**Data files.** A `payee_mappings.yml` value is a list of one or more payees the preludes declare, never an identity mapping and never an undeclared target, and its alias carries no branch, region, or terminal code, which is ignored before the lookup; `id_mappings.yml` holds each payee's identifier orders and shape hints; `food_translations.yml` holds item-name translations alone.
 
 **Never.** No lessons file, no per-skill test directory, no dated narration, no harness mechanics such as subagent prompt blocks or tool names, no confidential data, and no wallet, card, or account number.
 

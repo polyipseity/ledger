@@ -21,7 +21,8 @@ Assets are what you own or are owed.
 - **assets:deferred expenses**: Prepaid expenses (education tuition, accommodations, insurance premiums, cloud service subscriptions)
 - **assets:deferred assets:objects**: Objects purchased but not yet put into use or activated
 - **assets:digital**: Digital payment accounts including:
-  - Octopus cards (public transportation/retail payment cards)
+  - Octopus (the wallet inside the Octopus app; separate from the physical card)
+  - Octopus cards (physical Octopus payment cards; separate from the app wallet)
   - Stripe (online payment processor accounts)
   - Game Zone (arcade/gaming venue accounts)
   - University accounts (campus meal plans, library, etc.)

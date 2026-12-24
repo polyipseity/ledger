@@ -17,7 +17,7 @@ An app history, the card's own statement, a screenshot, or an emailed receipt fo
 
 **2. One name can hold several payees.** A mapping's value is a list, and one alias in the file lists two targets. The row's amount, its meal or category, its venue, and its timestamp are what select between them — a 60.00 HKD lunch settles on the restaurant target rather than the bakery one — and nothing in the row means asking.
 
-**3. A reload prints a name that maps to `self`.** The transfer names in the file resolve to the `self` payee, so a reload needs no special payee rule — and it never takes a merchant's: every card-to-wallet leg in `ledger/**` carries `self`, none a merchant payee.
+**3. A reload prints a name that maps to `self`.** The transfer names in the file resolve to the `self` payee, so a reload needs no special payee rule — and it never takes a merchant's: every card-to-wallet leg in `ledger/**` carries `self`, none a merchant payee. `assets:digital:Octopus` is the wallet in the Octopus app and `assets:digital:Octopus cards` the physical card; they are separate accounts and neither stands in for the other.
 
 **4. A reload is two legs of one movement.** A credit pushes money into the wallet and the wallet funds the card, so the pair is booked together when both sources exist. A card leg whose wallet already held the balance stands alone, so a card leg with no credit on its date is read as that case rather than as a missing row, and a leg with no wallet balance behind it is a question for the owner.
 
