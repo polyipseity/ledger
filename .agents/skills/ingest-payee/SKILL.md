@@ -21,7 +21,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 **4. An alias equal to its only target is not listed**, because adding one would hide that the name already resolves.
 
-**5. A confidential merchant becomes its UUID.** [secrets/mappings.yml](../../../secrets/README.md) holds the UUID-to-name pairs, and the journal, the report, and the commit message carry the UUID alone, with the name never written beside it. Many of the preludes' `payee` lines are UUIDs, and one UUID is reused across every header that merchant appears in.
+**5. A confidential merchant becomes its UUID.** [secrets/mappings.yml](../../../secrets/mappings.yml) holds the UUID-to-name pairs, and the journal, the report, and the commit message carry the UUID alone, with the name never written beside it. Many of the preludes' `payee` lines are UUIDs, and one UUID is reused across every header that merchant appears in.
 
 **6. The mapping is looked up, not decrypted.** `bun run secrets list` and `bun run secrets grep <pattern>` read keys while locked. A value lookup auto-starts the daemon, or replaces a locked or expired one after it stops. The daemon decrypts once with the caller's available identity and locks and exits after its bounded window. An unresolved confidential name is a question: the daemon returns the UUID, or the name stays unresolved; the daemon's answer carries the UUID and not the value.
 

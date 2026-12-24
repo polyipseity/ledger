@@ -7,7 +7,7 @@ description: Rules for deciding whether a receipt's payment is the owner's and w
 
 This skill decides if the owner paid a slip and which account pays the bill. It picks the search for a number on the slip and tests if the ledger can prove an account from the map. The payer is the person or account that paid. The end-of-run shared-consumption question in `../ingest/SKILL.md` is independent and never changes who paid.
 
-For name and mask, see `../ingest-payee/SKILL.md`. For page text, see `../ingest-attachments/SKILL.md`. For a cost shape with another person, see `../ingest-lending/SKILL.md`. For who may hold a secret, see `../../instructions/security.instructions.md`. For how to run a secret command, see `../../../secrets/README.md`. For the full flow, see `../ingest/SKILL.md`.
+For name and mask, see `../ingest-payee/SKILL.md`. For page text, see `../ingest-attachments/SKILL.md`. For a cost shape with another person, see `../ingest-lending/SKILL.md`. For who may hold a secret, see `../../instructions/security.instructions.md`. For how to run a secret command, see `../../../README.md`. For the full flow, see `../ingest/SKILL.md`.
 
 ## When to use
 
@@ -29,7 +29,7 @@ A slip has a tender or a number on it, and the source does not give the paying a
 
 **7. A slip with no number to search falls back to the tender and the `50.00 HKD` threshold.** Without a number you can use, use the tender on the slip. An amount more than `50.00 HKD` (or the same in another currency) must ask the owner; `50.00 HKD` or less assumes personal; pick the account the test can prove. For money in another currency, use the `HKD` equal on the slip or a rate already in the ledger near that date. With neither, treat the amount as above the cap and ask. An unknown tender must ask no matter the amount. `assets:cash` is the one cash account in the prelude and needs no `UUID` frequency test, yet the amount rule still holds when no number is there.
 
-**8. Use the daemon, not a local decrypt, to search a value.** Follow `../../instructions/security.instructions.md` for secret custody and `../../../secrets/README.md` for the command list. When the daemon is not up or is locked, the slip must stop and ask, with no guess to fall back on.
+**8. Use the daemon, not a local decrypt, to search a value.** Follow `../../instructions/security.instructions.md` for secret custody and `../../../README.md` for the command list. When the daemon is not up or is locked, the slip must stop and ask, with no guess to fall back on.
 
 **9. Report what the run found, never the number.** Write `payment resolved by mapping` when the map gave the account. Write `payment assumed personal under threshold` when the cap set it. For a slip that must stop, add one report bullet for its source row. Never report the number on the slip or any secret value.
 

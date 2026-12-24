@@ -1,6 +1,6 @@
 # Personal ledger — agent instructions
 
-**Never write confidential data into this repository.** Journals and docs name payees and accounts by UUID placeholder, with generic names and example amounts. The real names, account numbers, and institutions live only in the SOPS-encrypted [secrets/mappings.yml](secrets/README.md). Agents read keys with `bun run secrets list`; value commands auto-start the daemon, or replace a locked or expired one after it stops. The daemon decrypts once with the caller's available identity and clears its values when its bounded window closes. Agents never decrypt locally.
+**Never write confidential data into this repository.** Journals and docs name payees and accounts by UUID placeholder, with generic names and example amounts. The real names, account numbers, and institutions live only in the SOPS-encrypted [secrets/mappings.yml](secrets/mappings.yml). Agents read keys with `bun run secrets list`; value commands auto-start the daemon, or replace a locked or expired one after it stops. The daemon decrypts once with the caller's available identity and clears its values when its bounded window closes. Agents never decrypt locally.
 
 **Ask when a value is ambiguous; never invent an amount, a date, a payee, an account, or a tag value.**
 

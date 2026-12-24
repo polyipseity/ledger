@@ -25,7 +25,7 @@ This skill adds one `payee` declaration to a prelude file. What a journal's paye
 
 **5. One line per canonical name.** A second spelling of one merchant passes the check and splits every report that groups by payee; a printed variant reaches the declared name through an alias row in `../ingest/payee_mappings.yml`, never through a second declaration. A branch name, region, or terminal code is ignored before the lookup and enters neither an alias row nor the canonical name.
 
-**6. A confidential name is declared as its UUID.** The name never enters a prelude: the pair stays in [secrets/mappings.yml](../../../secrets/README.md), the `payee` line carries the UUID alone, and the owner sets the pair through the daemon as `../../instructions/security.instructions.md` sets out.
+**6. A confidential name is declared as its UUID.** The name never enters a prelude: the pair stays in [secrets/mappings.yml](../../../secrets/mappings.yml), the `payee` line carries the UUID alone, and the owner sets the pair through the daemon as `../../instructions/security.instructions.md` sets out.
 
 ## Procedure
 
