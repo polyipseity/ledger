@@ -21,7 +21,7 @@ A receipt paid by another person arrives here after `../ingest-payer/SKILL.md` i
 
 **3. The settlement brings the loan to zero.** The loan posting takes the positive amount with `= 0.00 <CUR>` on it and the account that paid takes the negative one, as the `2026-01-27` repayment of 快樂小羊's advance does; the originating entry then flips to `*`.
 
-**4. Shape (a), a split you paid for.** Expenses stay whole, one `equity:friends:<uuid>` posting carries the friend's share, and the payment posting carries only what you actually paid: `2026-01-26` TenRen's Tea books the drink whole, the payment for your own part, and the friend's share on equity.
+**4. Shape (a), a split you paid for.** The itemized expenses stay whole, and each friend's share lands on `equity:friends:<uuid>`. When one payment posting covers the whole bill, that share is also one negative expense line `; others' share` on each account it touches and the payment posting carries the full amount, as `2026-05-12` McDonald's does. When the friend paid their part at the counter, no such line appears and the payment posting carries only your own part, with their share on a negative equity posting, as `2026-01-26` TenRen's Tea does.
 
 **5. Shape (b), a split someone else paid for.** No payment posting appears at all: the expenses stay whole, every account whose portion the others covered takes a negative offset, and your own share is the one `equity:friends:<uuid>` posting, as `2026-04-07` Sushiro does across its dining and fee accounts.
 

@@ -19,9 +19,9 @@ Every claim that carries, lacks, or updates a time, settled before its block is 
 
 **3. An interval falls back to a timestamp.** An interval-desired claim uses start and end when both are known, writing `time:` from the start plus `duration:`. With no interval available it falls back to one timestamp, and it never invents a missing end to keep the interval.
 
-**4. The document is first truth; the filename is second.** Parse the document's printed beginning and ending times for an interval, or its event moment for a timestamp. A cardholder copy's transaction clock counts as a printed ending time. Only for a missing time does a timestamp-desired claim read the filename as its timestamp, and an interval-desired claim read the filename as ending time. That ending time completes a document-printed start; with no document start it supplies only the timestamp fallback. The filename never replaces a printed time, and it never supplies a date, payee, identifier, or account.
+**4. The document is first truth; the filename is second.** Parse the document's printed beginning and ending times for an interval, or its event moment for a timestamp. A cardholder copy's transaction clock counts as a printed ending time. Only for a missing time does a timestamp-desired claim read the filename as its timestamp, and an interval-desired claim read the filename as the one end the document left out. That end is usually the ending time, and it is the starting time when the document prints only the end. The clock completes the printed one; with neither printed it supplies only the timestamp fallback. The filename never replaces a printed time, and it never supplies a date, payee, identifier, or account.
 
-**5. Use only an explicit filename clock.** A clock in the filename counts only when it is unambiguous and parseable; unrelated digits and an unparseable name are ignored. When printed and filename times conflict, the printed time wins and the report notes the ignored filename clock.
+**5. Use only an explicit filename clock.** A clock in the filename counts only when it is unambiguous and parseable; unrelated digits and an unparseable name are ignored. A clock that could be either end of an interval is ambiguous unless the document prints the other end. When printed and filename times conflict, the printed time wins and the report notes the ignored filename clock.
 
 **6. Keep the source precision.** Written `time:` is `HH:MM` for a minute-only source and `HH:MM:SS` for a source printing seconds. Never add `:00` to a minute-only time and never drop nonzero seconds. A date-only source omits `time:`. A later update writes its winning source at that source's precision under `../ingest-statement/SKILL.md` or `../ingest-octopus/SKILL.md`.
 
@@ -65,4 +65,4 @@ The receipt prints start `12:30` at minute precision and the filename ends `12:5
 - Two printed moments leave the start, end, or event timestamp unclear.
 - The end precedes the start, or a clock crossing midnight has no date.
 - The document and filename disagree in a way that changes the money's date or the chosen field.
-- A needed filename clock is present but unparseable or ambiguous.
+- A needed filename clock is present but unparseable, or could be either end of an interval.

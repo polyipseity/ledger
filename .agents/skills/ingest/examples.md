@@ -611,7 +611,7 @@ An eating receipt prints the start `12:30` at minute precision, and its filename
     assets:cash                          -40.00 HKD
 ```
 
-Notes: `time:` keeps the receipt's minute precision, while `duration:` zero-pads the omitted start seconds to `00` and subtracts `12:30:00` from `12:55:10`; the filename inherits the source's timezone. The document is first truth and the filename is the missing-time fallback under `../ingest-time/SKILL.md`.
+Notes: `time:` keeps the receipt's minute precision, while `duration:` zero-pads the omitted start seconds to `00` and subtracts `12:30:00` from `12:55:10`; the filename inherits the source's timezone. The document is first truth and the filename is the missing-time fallback under `../ingest-time/SKILL.md`. A filename clock is usually the end, and it is the start when the print carries only the ending time.
 
 A transport receipt prints only the date `2025-03-08`, and its filename prints `19:26`. Transport is `timestamp` desired, so the entry takes the filename clock and carries no `duration:`:
 
