@@ -40,6 +40,12 @@ FIRST_VALUE = "alpha-value-0001"
 """Synthetic initial value for the second key."""
 SECOND_VALUE = "bravo-value-0002"
 
+"""Third synthetic UUID-shaped key used by the fixtures."""
+THIRD_KEY = "33333333-3333-4333-8333-333333333333"
+
+"""Synthetic initial value for the third key."""
+THIRD_VALUE = "delta-value-0003"
+
 """Synthetic replacement value used by write and refresh tests."""
 NEW_VALUE = "charlie-value-0003"
 
@@ -114,7 +120,11 @@ class RecordingRunner:
     def __call__(self, args: list[str], input: str | None = None) -> str:
         """Record the invocation, apply a write, and return the document."""
         self.calls.append((list(args), input))
-        if args[1] == "set":
+        if args[0] == "/usr/bin/env":
+            if args[2] != "sops" or args[3] != "edit":
+                raise AssertionError("env must wrap sops edit")
+            self.document = {key: self.document[key] for key in sorted(self.document)}
+        elif args[1] == "set":
             if input is None:
                 raise AssertionError("sops set expects a JSON string on stdin")
             try:
@@ -126,7 +136,7 @@ class RecordingRunner:
             self.document[args[3][2:-2]] = decoded
         elif args[1] == "unset":
             del self.document[args[3][2:-2]]
-        return dumps(self.document, sort_keys=True)
+        return dumps(self.document)
 
 
 class FailingRunner:
@@ -147,7 +157,7 @@ class FailingRunner:
 
         ``missing`` raises ``FileNotFoundError``, which is what an absent sops does.
         """
-        if self.failing == args[1]:
+        if self.failing is not None and self.failing in args:
             if self.missing:
                 raise FileNotFoundError("sops")
             raise CalledProcessError(1, args, stderr="boom")
@@ -684,6 +694,136 @@ def test_set_writes_with_stdin_then_refreshes(
 
         after = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
         assert after.data == NEW_VALUE, "get after set should return the new value"
+
+
+def test_set_of_a_new_key_sorts_the_mapping_before_refreshing(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new key is sorted through the sops editor before the refresh."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    runner = RecordingRunner({SECOND_KEY: SECOND_VALUE})
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        written = daemon.request(
+            secretsd.Request(op="set", key=FIRST_KEY, value=FIRST_VALUE)
+        )
+        assert written.ok is True, "adding a key should succeed"
+        assert runner.calls[1] == (
+            [
+                "sops",
+                "set",
+                fspath(file),
+                f'["{FIRST_KEY}"]',
+                "--value-stdin",
+            ],
+            dumps(FIRST_VALUE),
+        ), "the new key must first land through sops set"
+        edit_args = runner.calls[2][0]
+        assert edit_args[0] == "/usr/bin/env", "the sort must set SOPS_EDITOR"
+        assert edit_args[1].startswith("SOPS_EDITOR="), (
+            "the sort must pass the editor module to sops"
+        )
+        assert "-m scripts.sort_mapping" in edit_args[1], (
+            "the editor must invoke the sorting module"
+        )
+        assert edit_args[2:] == ["sops", "edit", fspath(file)], (
+            "the sort must edit the encrypted mapping itself"
+        )
+        assert runner.calls[3][0] == [
+            "sops",
+            "--decrypt",
+            "--output-type",
+            "json",
+            fspath(file),
+        ], "the edit should refresh the mapping"
+        assert list(runner.document) == [FIRST_KEY, SECOND_KEY], (
+            "the edited mapping must keep its sorted order"
+        )
+        after = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert after.data == FIRST_VALUE, "get after set should return the new value"
+
+
+def test_a_write_to_an_unsorted_mapping_sorts_it_before_refreshing(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Editing or deleting in an unsorted mapping sorts it before the refresh."""
+    for op in ("set", "unset"):
+        file = Path(tmp_path) / f"{op}-mappings.yml"
+        file.write_text("placeholder")
+        utime(file, ns=(BASE_MTIME, BASE_MTIME))
+        clock = Clock(0.0)
+        runner = RecordingRunner(
+            {
+                SECOND_KEY: SECOND_VALUE,
+                THIRD_KEY: THIRD_VALUE,
+                FIRST_KEY: FIRST_VALUE,
+            }
+        )
+        request = (
+            secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE)
+            if op == "set"
+            else secretsd.Request(op="unset", key=THIRD_KEY)
+        )
+        expected_document = (
+            {
+                FIRST_KEY: NEW_VALUE,
+                SECOND_KEY: SECOND_VALUE,
+                THIRD_KEY: THIRD_VALUE,
+            }
+            if op == "set"
+            else {FIRST_KEY: FIRST_VALUE, SECOND_KEY: SECOND_VALUE}
+        )
+        with running_daemon(monkeypatch, file, runner, clock) as daemon:
+            response = daemon.request(request)
+            assert response.ok is True, f"{op} on an unsorted mapping should succeed"
+            assert runner.calls[1][0][0] == "sops", (
+                f"{op} must first change the mapping through sops"
+            )
+            assert runner.calls[2][0][0] == "/usr/bin/env", (
+                f"{op} on an unsorted mapping must sort it through sops edit"
+            )
+            assert runner.calls[2][0][2:] == ["sops", "edit", fspath(file)], (
+                "the sort must edit the encrypted file"
+            )
+            assert runner.calls[3][0][1] == "--decrypt", (
+                "the sorted mapping must refresh the cache"
+            )
+            assert runner.document == expected_document, (
+                "the refreshed document must hold the edited values"
+            )
+            assert list(runner.document) == sorted(expected_document), (
+                "the refreshed document must keep the sorted order"
+            )
+
+
+def test_a_sort_edit_failure_names_the_landed_write(
+    tmp_path: PathLike[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed sort reports that the write landed and keeps the old cache."""
+    file = Path(tmp_path) / "mappings.yml"
+    file.write_text("placeholder")
+    utime(file, ns=(BASE_MTIME, BASE_MTIME))
+    clock = Clock(0.0)
+    inner = RecordingRunner({SECOND_KEY: SECOND_VALUE, FIRST_KEY: FIRST_VALUE})
+    runner = FailingRunner(inner)
+
+    with running_daemon(monkeypatch, file, runner, clock) as daemon:
+        runner.failing = "edit"
+        refusal = daemon.request(
+            secretsd.Request(op="set", key=FIRST_KEY, value=NEW_VALUE)
+        )
+        assert refusal.ok is False, "a failed sort must not report success"
+        assert refusal.error == "write applied, sort failed", (
+            "the refusal must say the change landed before the sort failed"
+        )
+        assert inner.document[FIRST_KEY] == NEW_VALUE, (
+            "the mutation must have landed before the sort failed"
+        )
+        cached = daemon.request(secretsd.Request(op="get", key=FIRST_KEY))
+        assert cached.data == FIRST_VALUE, "a failed sort must keep the old cache"
 
 
 @pytest.mark.parametrize(

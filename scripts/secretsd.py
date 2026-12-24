@@ -13,6 +13,7 @@ import fcntl
 import os
 import re
 import socketserver
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -349,6 +350,33 @@ def _refresh_if_stale(
     return _refresh_or_refusal(state, runner, file)
 
 
+def _mapping_is_sorted(values: dict[str, str]) -> bool:
+    """Report whether the mapping's keys already appear in ascending order."""
+    return list(values) == sorted(values)
+
+
+def _sort_mapping(runner: Callable[..., str], file: str) -> Response | None:
+    """Sort the encrypted mapping through its editor, or return the refusal.
+
+    The daemon's editor module reads and rewrites only the decrypted temporary
+    file sops hands it, and never prints a value.
+    """
+    editor = f'"{sys.executable}" -m scripts.sort_mapping'
+    try:
+        runner(
+            [
+                "/usr/bin/env",
+                f"SOPS_EDITOR={editor}",
+                "sops",
+                "edit",
+                file,
+            ]
+        )
+    except (CalledProcessError, OSError):
+        return Response(ok=False, error="write applied, sort failed")
+    return None
+
+
 def _dispatch(
     request: Request,
     state: _State,
@@ -397,6 +425,8 @@ def _dispatch(
     if request.op == "set":
         if request.key is None or request.value is None:
             return Response(ok=False, error="missing key or value")
+        updated = dict(state.values)
+        updated[request.key] = request.value
         try:
             runner(
                 ["sops", "set", file, f'["{request.key}"]', "--value-stdin"],
@@ -404,6 +434,10 @@ def _dispatch(
             )
         except (CalledProcessError, OSError):
             return Response(ok=False, error="write failed")
+        if not _mapping_is_sorted(updated):
+            failure = _sort_mapping(runner, file)
+            if failure is not None:
+                return failure
         refusal = _refresh_or_refusal(
             state, runner, file, error="write applied, refresh failed"
         )
@@ -411,10 +445,18 @@ def _dispatch(
 
     if request.key is None:
         return Response(ok=False, error="missing key")
+    if request.key not in state.values:
+        return Response(ok=False, error="unknown key")
+    updated = dict(state.values)
+    del updated[request.key]
     try:
         runner(["sops", "unset", file, f'["{request.key}"]'])
     except (CalledProcessError, OSError):
         return Response(ok=False, error="write failed")
+    if not _mapping_is_sorted(updated):
+        failure = _sort_mapping(runner, file)
+        if failure is not None:
+            return failure
     refusal = _refresh_or_refusal(
         state, runner, file, error="write applied, refresh failed"
     )

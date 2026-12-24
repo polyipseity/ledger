@@ -15,15 +15,15 @@
   orders:
     - [transaction_id, terminal_id]
   regex:
-    transaction_id: "\\d{16}"
     terminal_id: "[0-9A-Z]{22}"
+    transaction_id: "\\d{16}"
 
 "7fc76083-5175-421d-8c6f-d15897b5ee8e":
   orders:
     - [n_ref_id, branch_id]
   regex:
-    n_ref_id: "N\\d{11}"
     branch_id: "[0-9A-Fa-f]{4}"
+    n_ref_id: "N\\d{11}"
 
 "9da2b39f-64b4-4721-a033-b50e84a4a76d":
   orders:
@@ -35,23 +35,23 @@
   orders:
     - [transaction_id, receipt_id, terminal_id]
   regex:
-    transaction_id: "[0-9A-Z]{20,}"
     receipt_id: "\\d{9}"
     terminal_id: "\\d+"
+    transaction_id: "[0-9A-Z]{20,}"
 
 "American Diner":
   orders:
     - [receipt_id, kiosk_code]
   regex:
-    receipt_id: "\\d{6}"
     kiosk_code: "K\\d{3,4}"
+    receipt_id: "\\d{6}"
 
 "Cafe 100%":
   orders:
     - [transaction_id, table_number]
   regex:
-    transaction_id: "\\d{6,}"
     table_number: "\\d{1,3}"
+    transaction_id: "\\d{6,}"
 
 "Café de Coral":
   orders:
@@ -78,8 +78,8 @@
   orders:
     - [order_id, branch]
   regex:
-    order_id: "D\\d{20}"
     branch: "K\\d{3}"
+    order_id: "D\\d{20}"
 
 # KFC: Only use (receipt_id, store_id) for KFC
 "KFC":
@@ -98,11 +98,11 @@
     - [receipt_no, csn]
     - [mobile_order_id]
   regex:
+    csn: "(?:CSO\\s*#\\s*)?\\d{1,3}"
     machine_txn: "[0-9A-Fa-f]{6}\\\\/\\\\d{1,5}"
+    mobile_order_id: "\\d{2}-\\d{3}-\\d{1,2}"
     order_no: "(?:ORD\\s*#\\s*)?\\d{1,5}"
     receipt_no: "\\d{1,5}"
-    csn: "(?:CSO\\s*#\\s*)?\\d{1,3}"
-    mobile_order_id: "\\d{2}-\\d{3}-\\d{1,2}"
 
 "Natong Thai Restaurant":
   orders:
@@ -141,8 +141,8 @@
     - [frn, payout_id]
     - [payout_id]
   regex:
-    hd: "HD[0-9A-Z]+"
     frn: "FRN[0-9A-Z]+"
+    hd: "HD[0-9A-Z]+"
     payout_id: "po_[A-Za-z0-9]+"
 
 "Subway":
@@ -156,23 +156,23 @@
   orders:
     - [transaction_id, receipt_id]
   regex:
-    transaction_id: "RHK-[0-9\\-]+"
     receipt_id: "\\d{4}-\\d{7}"
+    transaction_id: "RHK-[0-9\\-]+"
 
 "Sushi Express":
   orders:
     - [transaction_id, terminal_id]
   regex:
-    transaction_id: "A\\d{10}"
     terminal_id: "T\\d{3,6}"
+    transaction_id: "A\\d{10}"
 
 "TamJai SamGor":
   orders:
     - [receipt_id, call_number, table_number]
     - [receipt_id, table_number]
   regex:
-    receipt_id: "(?:(?:\\d{3}-)?\\d{4}|\\d{12})"
     call_number: "\\d{4}"
+    receipt_id: "(?:(?:\\d{3}-)?\\d{4}|\\d{12})"
     table_number: "[0-9A-Z]{2,4}"
 
 # Taste: Use (transaction_id, terminal_id) in this order. transaction_id is the 22-character alphanumeric code (e.g., 5B10612602021353394C18), terminal_id is the 22-digit numeric code (e.g., 8747640135330320260202). Only these two should be included in the payee line, in this order.
@@ -180,8 +180,8 @@
   orders:
     - [transaction_id, terminal_id]
   regex:
-    transaction_id: "[0-9A-Z]{22}"
     terminal_id: "\\d{22}"
+    transaction_id: "[0-9A-Z]{22}"
 
 "UNY":
   orders:
@@ -206,16 +206,16 @@
   orders:
     - [receipt_id, kiosk_code]
   regex:
-    receipt_id: "\\d{5}\\/\\d{3}"
     kiosk_code: "\\d{1,}"
+    receipt_id: "\\d{5}\\/\\d{3}"
 
 "ad982faf-117f-4ddc-bc68-3606fb71ff52":
   orders:
     - [transaction_id, register_id, table_number]
   regex:
-    transaction_id: "\\d{8}"
     register_id: "\\d{4}"
     table_number: "\\d+"
+    transaction_id: "\\d{8}"
 
 "c3519e26-caa7-467e-8057-ff4a3eeabd55":
   orders:
@@ -285,8 +285,8 @@
   orders:
     - [receipt_id, kiosk_code]
   regex:
-    receipt_id: "\\d{5,}\\/\\d{3}"
     kiosk_code: "\\d{1,}"
+    receipt_id: "\\d{5,}\\/\\d{3}"
 
 "紅豆餐室":
   orders:
@@ -299,8 +299,8 @@
   orders:
     - [receipt_id, kiosk_code]
   regex:
-    receipt_id: "\\d{3,5}"
     kiosk_code: "\\d{4}"
+    receipt_id: "\\d{3,5}"
 
 "風味園":
   orders:

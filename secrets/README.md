@@ -4,7 +4,7 @@
 
 `bun run secrets list` and `bun run secrets grep <pattern>` read keys only. They work while locked and never call `sops`.
 
-The value commands are `bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets reverse --prefix <value>`, `bun run secrets reverse --suffix <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status`. Any of them auto-starts the daemon when no live daemon owns the lifetime lock. `set` reads the value from one stdin line, never from argv.
+The value commands are `bun run secrets get <key>`, `bun run secrets reverse <value>`, `bun run secrets reverse --near <value>`, `bun run secrets reverse --prefix <value>`, `bun run secrets reverse --suffix <value>`, `bun run secrets set <key>`, `bun run secrets unset <key>`, and `bun run secrets status`. Any of them auto-starts the daemon when no live daemon owns the lifetime lock. `set` reads the value from one stdin line, never from argv. A write that could change key order rewrites the mapping through `sops` with top-level UUID keys sorted, and the daemon keeps them sorted on every insert, edit, or removal.
 
 Give only one of `reverse --near`, `reverse --prefix`, or `reverse --suffix`. Prefix and suffix matching are literal and need at least 4 characters; a shorter needle returns no keys. For multiple matches, like exact `reverse`, they return every matching key in mapping order, without scores or a cap. They print UUID keys only, one per line. Near matching scores from 6 characters and still skips values under 6. No lookup normalizes a mask.
 
@@ -20,7 +20,7 @@ An endpoint path that exists and is not a regular file exits 3. A daemon start t
 
 A malformed daemon response exits 3 with an `error:` line. Exit 4 prints the pause line alone. Exit codes remain 0 success, 1 daemon refusal, 2 usage, 3 unavailable daemon or I/O failure, and 4 a retried request still locked. Agents do not retry with their own keys.
 
-`list`, `grep`, and `daemon` exit 3 on a mapping they cannot read or parse. A reload failure reports `refresh failed` and exits 1, except after a write, which reports the pair below: a sops refusal or crash, text that is not a mapping, and a vanished or unreadable file all take those paths. A write that does not land reports `write failed` and exits 1. A write reports `write applied, refresh failed` when the change landed and the cache could not be reloaded, and that answer exits 1.
+`list`, `grep`, and `daemon` exit 3 on a mapping they cannot read or parse. A reload failure reports `refresh failed` and exits 1, except after a write, which reports the pair below: a sops refusal or crash, text that is not a mapping, and a vanished or unreadable file all take those paths. A write that does not land reports `write failed` and exits 1. A write reports `write applied, sort failed` when the change landed but the editor could not sort the mapping, and `write applied, refresh failed` when the change landed and the cache could not be reloaded; both answers exit 1.
 
 ## Owner steps
 

@@ -14,12 +14,13 @@ prose instead, because a structure cannot show that a name is gone or that a
 passage still says what it no longer says: the retirement guard, the gate-name
 guard, the agent-layer inventory guard, and the statement-window guard.
 ``package.json`` goes through `json`, frontmatter and the payee data files
-through `pydantic_yaml`, the budget table through the fenced block that
-carries it, headings and table rows through the lines that state them, prelude
-payees through the directive each line spells, and the assets a ``SKILL.md``
-routes and the paths a document names through the link targets and
-inline-code spans it quotes. A formatting change moves none of those, so a
-green run states that the structure holds rather than that some phrase
+through `pydantic_yaml`, the scoped YAML mapping order through a parse of the
+secrets, skill, and fixture YAML trees, the budget table through the fenced
+block that carries it, headings and table rows through the lines that state
+them, prelude payees through the directive each line spells, and the assets a
+``SKILL.md`` routes and the paths a document names through the link targets
+and inline-code spans it quotes. A formatting change moves none of those, so
+a green run states that the structure holds rather than that some phrase
 survived a search.
 """
 
@@ -152,6 +153,17 @@ class _IdentifierOrdering(BaseModel):
 
 class _IdentifierMappings(RootModel[dict[str, _IdentifierOrdering]]):
     """The id mappings data file: each payee and its identifier shapes."""
+
+
+class _YamlMapping(RootModel[dict[str, "_YamlValue"]]):
+    """A YAML mapping whose keys and nested mappings must stay sorted."""
+
+
+class _YamlSequence(RootModel[list["_YamlValue"]]):
+    """A YAML sequence whose nested mappings must stay sorted."""
+
+
+type _YamlValue = str | int | float | bool | None | _YamlMapping | _YamlSequence
 
 
 def _read(document: Path) -> str:
@@ -471,6 +483,65 @@ def _unparseable(error: Exception) -> list[str]:
     reported as one violation rather than escaping the contract as a traceback.
     """
     return [f"does not parse: {error}"]
+
+
+def _yaml_documents() -> list[Path]:
+    """Return every YAML document in the secrets, skill, and fixture trees."""
+    documents: list[Path] = []
+    for root in (
+        REPO_ROOT / "secrets",
+        SKILLS_DIR,
+        REPO_ROOT / "tests" / "fixtures" / "secrets",
+    ):
+        if not root.is_dir():
+            continue
+        documents.extend(
+            path
+            for path in root.rglob("*")
+            if path.is_file() and path.suffix in {".yml", ".yaml"}
+        )
+    return sorted(documents)
+
+
+def _yaml_order_violations(
+    document: Path, node: _YamlValue, path: str = ""
+) -> list[str]:
+    """Return every mapping key out of lexicographic order beneath ``node``.
+
+    The top-level ``sops`` metadata block is tool-owned and keeps sops' own
+    field order; its UUID siblings are still checked here.
+    """
+    violations: list[str] = []
+    if path == "/sops":
+        return violations
+    if isinstance(node, _YamlMapping):
+        keys = list(node.root)
+        for key, previous in zip(keys[1:], keys):
+            if key < previous:
+                where = path or "/"
+                violations.append(
+                    _report(
+                        document,
+                        f"{where}: key `{key}` sorts before `{previous}`",
+                    )
+                )
+        for key, child in node.root.items():
+            violations.extend(_yaml_order_violations(document, child, f"{path}/{key}"))
+    elif isinstance(node, _YamlSequence):
+        for index, child in enumerate(node.root):
+            violations.extend(
+                _yaml_order_violations(document, child, f"{path}/{index}")
+            )
+    return violations
+
+
+def _yaml_document_violations(document: Path) -> list[str]:
+    """Return every ordering defect in one YAML document, or a parse error."""
+    try:
+        parsed = parse_yaml_raw_as(_YamlMapping, _read(document))
+    except (ValidationError, YAMLError) as error:
+        return _unparseable(error)
+    return _yaml_order_violations(document, parsed)
 
 
 def _payee_mapping_violations(text: str) -> list[str]:
@@ -889,6 +960,18 @@ def test_ingest_tokens_name_skill_directories() -> None:
         "every `ingest-*` token in a document must name a skill directory",
         violations,
     )
+
+
+def test_yaml_mappings_are_sorted_by_key() -> None:
+    """Assert every scoped YAML document sorts each mapping's keys."""
+    documents = _yaml_documents()
+    assert documents, "the scoped trees must hold at least one YAML document"
+    violations = [
+        violation
+        for document in documents
+        for violation in _yaml_document_violations(document)
+    ]
+    _check("every scoped YAML mapping must sort its keys lexicographically", violations)
 
 
 def test_mapping_targets_are_declared_payees() -> None:
