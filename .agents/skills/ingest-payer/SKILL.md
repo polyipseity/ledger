@@ -5,7 +5,7 @@ description: Rules for deciding whether a receipt's payment is the owner's and w
 
 # ingest-payer
 
-This skill decides if the owner paid a slip and which account pays the bill. It picks the search for a number on the slip and tests if the ledger can prove an account from the map. The payer is the person or account that paid.
+This skill decides if the owner paid a slip and which account pays the bill. It picks the search for a number on the slip and tests if the ledger can prove an account from the map. The payer is the person or account that paid. The end-of-run shared-consumption question in `../ingest/SKILL.md` is independent and never changes who paid.
 
 For name and mask, see `../ingest-payee/SKILL.md`. For page text, see `../ingest-attachments/SKILL.md`. For a cost shape with another person, see `../ingest-lending/SKILL.md`. For who may hold a secret, see `../../instructions/security.instructions.md`. For how to run a secret command, see `../../../secrets/README.md`. For the full flow, see `../ingest/SKILL.md`.
 

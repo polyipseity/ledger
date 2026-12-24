@@ -95,6 +95,7 @@ Each row is `.agents/instructions/<name>.instructions.md`.
 - A script exposes `main(argv)`, a `__main__()` wrapper, and the `if __name__ == "__main__"` guard, with `runnify` for async entry points.
 - Exit codes: `0` success, `1` error, `2` usage, `3` file or IO failure, `4` a locked value store.
 - Tests mirror the source tree, one file per source file, under `tests/`; new behaviour gets a test in the same change.
+- YAML mappings under `secrets/`, `.agents/skills/`, and their fixtures sort keys lexicographically at every level, except the tool-owned `sops` metadata block; value writes keep `secrets/mappings.yml` sorted.
 
 ## Journal invariants
 

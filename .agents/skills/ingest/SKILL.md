@@ -129,6 +129,8 @@ Quote a removal as `../ingest-remove/SKILL.md` says. The report lets the owner p
 
 Every open point is a bullet under the table. The bullet names the page row it holds. Nothing is put off without a bullet.
 
+After the table and its open points, ask once whether anyone shared a consumption row over `50.00 HKD` (or its HKD equal). This question is independent of `../ingest-payer/SKILL.md`'s payer check: list each candidate by date, payee, and amount, ask who shared it, and resolve a recipient name through `./payee_mappings.yml` or [secrets/mappings.yml](../../../secrets/README.md). A confirmed shared bill follows `../ingest-lending/SKILL.md`.
+
 The table is for one run, never a running list. The workspace holds what the run has done and what it still has to do, in any form the agent picks. It ends the run. It does not carry its state to the next one.
 
 ## Names and secrets
