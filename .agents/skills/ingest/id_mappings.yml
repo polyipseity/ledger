@@ -1,15 +1,23 @@
 # ID Mappings File
 # Purpose: Defines payee-specific ID extraction and ordering rules for transaction entry.
-# Structure: Each payee maps to a prioritized list of identifier orders and optional regex hints.
+# Structure: Each payee maps to a list of identifier orders and optional regex hints. One order is one complete variant of the print, never a slot that may go missing: a payee whose print carries the table number only sometimes lists both orders.
 # See: [ingest SKILL.md](./SKILL.md) for usage details and rules.
 # IMPORTANT: Octopus eDDA debtor-reference tokens appearing in provider emails are constant and MUST NOT be used for deduplication or recorded in journal entries or this file. Prefer FRN/transfer IDs, timestamps, and amounts when matching eDDA reloads.
 
 "20b484a5-3c01-42f3-875c-e95509b3de22":
   orders:
     - [receipt_id, table_number]
+    - [receipt_id]
   regex:
     receipt_id: "(?:\\d{3}-\\d{5}|\\d{10})"
     table_number: "\\d{1,4}"
+
+"7-Eleven":
+  orders:
+    - [invoice_id, ecr_ref]
+  regex:
+    ecr_ref: "\\d{10}"
+    invoice_id: "\\d{6}"
 
 "759 Store":
   orders:
@@ -39,6 +47,14 @@
     receipt_id: "\\d{9}"
     terminal_id: "\\d+"
     transaction_id: "[0-9A-Z]{20,}"
+
+"Aeon":
+  orders:
+    - [receipt_id, receipt_ref, shop_id]
+  regex:
+    receipt_id: "004401\\d{13}"
+    receipt_ref: "\\d{7}"
+    shop_id: "\\d{3}\\/\\d{3}"
 
 "American Diner":
   orders:
