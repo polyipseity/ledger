@@ -13,7 +13,7 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 ## Rules
 
-**1. The print is the list.** Each line on the print is its own posting and its own `food_or_drink:` tag, in print order. Never fold the print into one sum, and never stand a placeholder in for a line.
+**1. The print is the list.** Each line on the print is its own posting and its own `food_or_drink:` tag, in print order. Never fold the print into one sum, and never stand a placeholder in for a line. A printed total larger than the lines covers another order that shares the print, so the entry books the lines' own sum: the 2026-11-25 HKUST ticket totals `131.00` while its lines add to `65.00`, and `65.00` is what it books.
 
 **2. Free on paper is free on the print.** A part of a bundle has a `0.00` posting only when the print has it. A drink at no cost is `expenses:food and drinks:drinks`. Do not add a drink the print does not have. Drop a `$0` line that only has the service (`堂食`, `外賣`, `自取`).
 
@@ -21,7 +21,7 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 **4. A change joins its line; a line does not join another.** A change to how the dish is made, and a chosen option such as a dumpling filling, joins its base line inside one tag through `+` (`奶茶 + 多奶`, `餃子 + 大白菜牛肉`). A modifier never stands alone. Two dishes at full price never join with `+`. For how the tags on one line are separated, see `../ingest-tags/SKILL.md`.
 
-**5. Drop the markers, keep the name.** Drop an order or service mark (`配`, `堂食`, `外賣`, `自取`, the set mark `餐`, `(早)`/`(午)`/`(晚)`, a sub-line mark such as `**`, a stray leading `+`). Every other character on the print is the name, with the code on the line included (`091421 LA BOULANGERIE BREAD`).
+**5. Drop the markers, keep the name.** Drop an order or service mark (`配`, `堂食`, `外賣`, `自取`, the set mark `餐`, `(早)`/`(午)`/`(晚)`, a sub-line mark such as `**`, a stray leading `+`). Every other character on the print is the name, with the code on the line included (`091421 LA BOULANGERIE BREAD`), and a name the print cuts off stays cut off rather than completed.
 
 **6. Read a misprint as the dish.** A name on the print that is a typo of the dish is written as the dish, and `易通粉` is `湯通粉`. Put the fix in the entry, never in `../ingest/food_translations.yml`, since that file is for another language, while this fixes a slip of the press. A cryptic short form on the print is the name: keep it as printed rather than expanding it into the dish.
 

@@ -29,7 +29,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 **8. A UUID payee that prints identifiers needs its own entry.** The mapping's key is the payee string, so some entries are keyed by a UUID.
 
-**9. An identifier the mapping expects and the source lacks is written as one `?` per character of its width, after any known literal prefix, with a lone `?` when the width is unknown.** The gap stays visible in the payee line instead of shortening the group, and an identifier the source prints beyond the expected slots is carried after them. An identifier the print partly obscures keeps its visible characters and takes one `?` per hidden character.
+**9. An identifier the mapping expects and the source lacks is written as one `?` per character of its width, after any known literal prefix, with a lone `?` when the width is unknown.** The gap stays visible in the payee line instead of shortening the group, and an identifier the source prints beyond the expected slots is carried after them. A slot is never optional inside an order: `id_mappings.yml` lists whole variants, so a payee whose print carries the table number only sometimes declares both `[receipt_id, table_number]` and `[receipt_id]`, and the entry follows the variant its print carries. An identifier the print partly obscures keeps its visible characters and takes one `?` per hidden character.
 
 **10. A number that identifies the account is not an identifier.** Wallet, card, and bank numbers never enter a payee line or an `id_mappings.yml` key, whatever else `../ingest-statement/SKILL.md` excludes them from; a receipt number and a card number can look alike, and the mapping's regex hints are not licence to record the second.
 
