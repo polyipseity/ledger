@@ -15,9 +15,9 @@ A receipt paid by another person arrives here after `../ingest-payer/SKILL.md` i
 
 ## Rules
 
-**1. The loan account follows the money, not the person.** Money you hand over that will come back sits in the `assets:loans` tree; money a friend hands you that you will repay sits in `liabilities:loans`, with `friends` as the subaccount for a friend and `colleagues` or `kins` where the prelude says so. Both are declared in `preludes/self.journal`, so a friend with no `<uuid>` account gets a placeholder that the report names and the owner replaces.
+**1. The loan account follows the money, not the person.** Money you hand over that will come back sits in the `assets:loans` tree; money a friend hands you that you will repay sits in `liabilities:loans`, with `friends` as the subaccount for a friend and `colleagues` or `kins` where the prelude says so. Both are declared in `preludes/self.journal`. A person with no `<uuid>` account gets one under `friends`, which `../../instructions/accounts.instructions.md` makes the default for a new person; the report names that assumption so the owner can reclassify it at the end of the run.
 
-**2. The loan convention marks the loan's own entries.** The originating entry carries `!` while the money is outstanding and is flipped to `*` once the settlement exists: `2026-04-01`'s loan still carries `!`, while `2026-01-01` 沙嗲王 and `2026-01-24` 快樂小羊 carry `*` because their repayments are in the journal. The repayment is what decides, not the split: a bill nobody repays carries no marker (TenRen's Tea, Sushiro), a share repaid the same evening is a loan and carries `*` (`2025-11-09`, rule 7), and the settlements cited here carry none — `2025-11-09`'s asserts `= 0.00`. What a marker means on any other kind of entry is `../../instructions/transaction-format.instructions.md`'s.
+**2. The marker records a debt between people.** An entry where others still owe you money, or where you owe another person a significant amount, carries `!` until a settlement entry exists and `*` once it does: `2026-04-01`'s loan still carries `!`, while `2026-01-01` 沙嗲王 and `2026-01-24` 快樂小羊 carry `*` because their repayments are in the journal. A bill nobody repays carries no marker (TenRen's Tea, Sushiro), a share repaid the same evening is a loan and carries `*` (`2025-11-09`, rule 7), and a card purchase never takes one, because consumption is not a debt to a person. The settlements cited here carry none, and `2025-11-09`'s asserts `= 0.00`. What a marker means on any other kind of entry is `../../instructions/transaction-format.instructions.md`'s.
 
 **3. The settlement brings the loan to zero.** The loan posting takes the positive amount with `= 0.00 <CUR>` on it and the account that paid takes the negative one, as the `2026-01-27` repayment of 快樂小羊's advance does; the originating entry then flips to `*`.
 
@@ -64,7 +64,7 @@ A receipt paid by another person arrives here after `../ingest-payer/SKILL.md` i
 
 ## Stop and ask
 
-- A friend with no declared account or `<uuid>`.
+- A person whose account family the source leaves open, when `friends` would misstate the balance.
 - A source that does not say whether the money comes back, leaving (a) and (c) both open.
 - A bill where co-diners' shares and a friend's advance meet, which rule 6 cannot settle.
 - A share that does not divide evenly, or a total that does not equal the printed lines.

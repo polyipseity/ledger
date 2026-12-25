@@ -25,7 +25,7 @@ A photographed receipt, a wallet or banking-app screenshot, a statement exported
 
 **6. A page whose rows state no amount for a transaction is a summary, not a claim.** A summary page, a month's summary, or a run of rows carrying only balances gives no transaction an amount, so it stops the run and asks; an amount that is printed but illegible is rule 7's case.
 
-**7. An unreadable field goes to the owner, not to a fabricated value.** Where the merchant, the amount, or the tender cannot be read, the entry is pending (`!`) with `0.00` or the amount that is known, and its header carries the scan name as a bare note so the pair can be found again; then ask.
+**7. An unreadable field goes to the owner, not to a fabricated value.** Where the merchant, the amount, or the tender cannot be read, the entry takes `0.00` or the amount that is known and carries no status marker, since a marker records a debt between people and an unread field is not one; its header carries the scan name as a bare note so the pair can be found again, and then the run asks.
 
 **8. Two readings are reported, not chosen.** A character that could be read two ways, and whose reading would change an amount, a date, or a payee, is quoted both ways in the report.
 

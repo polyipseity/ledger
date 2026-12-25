@@ -8,7 +8,7 @@ applyTo: "**/*.journal"
 
 Every account the preludes declare, and what it means. The `account` directives in [`preludes/self.journal`](../../preludes/self.journal) and [`preludes/self.alternatives.journal`](../../preludes/self.alternatives.journal) are the canonical list, [`architecture.instructions.md`](architecture.instructions.md) holds the journal layout, and a transaction's own account choice is its aspect skill's.
 
-Nothing here adds or removes an account. A new account is extrapolated from this taxonomy: place it under the most specific existing parent, keep its UUID subaccount under the parent that names the kind of holding (`liabilities:loans:colleagues:<uuid>`), and follow the naming of its siblings.
+Nothing here adds or removes an account. A new account is extrapolated from this taxonomy: place it under the most specific existing parent, keep its UUID subaccount under the parent that names the kind of holding (`liabilities:loans:colleagues:<uuid>`), and follow the naming of its siblings. A person's UUID starts under `friends` — `equity:friends:<uuid>`, with `assets:loans:friends:` or `liabilities:loans:friends:` beside it when a loan needs one — because `friends` is the default family for someone the source does not otherwise classify; a source naming kin or a colleague moves it there, and the report states the family it assumed so the owner can reclassify it at the end of the run.
 
 ## Asset accounts
 

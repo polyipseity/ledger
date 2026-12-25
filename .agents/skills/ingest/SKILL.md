@@ -119,7 +119,7 @@ One table for each run, in page order. It holds one row for each page row, and a
 | payee | the payee line as written: printed identifiers first, the declared payee after |
 | amount | the signed amount and commodity, as the journal writes it |
 | file | `ledger/<year>/<year>-<month>/<name>.journal` |
-| note | one clause: what an update changed, why a row stopped, or the named filename-derived time or timestamp fallback |
+| note | one clause: what an update changed, why a row stopped, the named filename-derived time or timestamp fallback, or the account family a new person was assumed to be in |
 
 Every change the run makes goes in the table. A clock time off by two minutes or less is written without asking and still shown. More than two minutes goes in with what it was and what it is now. A moved date or an amount the page says is different also goes in with what it was and what it is now. Each still needs `../ingest-statement/SKILL.md` to say yes.
 

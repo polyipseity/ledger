@@ -164,7 +164,7 @@ These four transactions demonstrate the validated food transaction patterns: zer
 
 Notes: Receipt shows order time 21:45:48 → checkout ~22:21:33 = 35 minutes 45 seconds. Duration recorded in header between `activity:` and `eating:` tags.
 
-Notes: For a receipt that prints an earlier order/start time and a later checkout time, use the earlier time for transaction `time:` and compute `duration:` from the earlier to later timestamp. The document is first truth and the filename is the missing-time fallback under `../ingest-time/SKILL.md`. For credit-card charges, mark the transaction pending with `!` in the header until the card payment is cleared.
+Notes: For a receipt that prints an earlier order/start time and a later checkout time, use the earlier time for transaction `time:` and compute `duration:` from the earlier to later timestamp. The document is first truth and the filename is the missing-time fallback under `../ingest-time/SKILL.md`. A card charge carries no status marker: consumption is not a debt to a person, and `../../instructions/transaction-format.instructions.md` reserves the marker for one.
 
 #### B. TamJai SamGor with Zero-Priced Modifiers and Duration (2026-04-16)
 
@@ -267,19 +267,19 @@ Example B (no coffee):
 
 Notes: each transaction must be treated on its own; do not generalize from past entries or merchant patterns.
 
-## 2. Lending/Borrowing: Pending → Cleared
+## 2. Lending/Borrowing: outstanding → settled
 
 ```hledger
-2026-01-15 ! Friend Lunch                    # Pending loan to friend
+2026-01-15 ! Friend Lunch                    # the friend owes me
   assets:loans:friends:<uuid>      50.00 HKD
   assets:cash                     -50.00 HKD
 
-2026-01-20 * Friend Lunch                    # Cleared when repaid
-  assets:loans:friends:<uuid>      50.00 HKD = 0.00 HKD
-  assets:banks:<bank-uuid>        -50.00 HKD
+2026-01-20 (0000000000) <uuid>               # paid back
+  assets:loans:friends:<uuid>     -50.00 HKD = 0.00 HKD
+  assets:banks:<bank-uuid>         50.00 HKD
 ```
 
-Notes: only the original loan uses a status marker; the repayment transaction has no marker and uses an assertion (`= 0.00`).
+Notes: the loan carried `!` while the money was out and flips to `*` once the repayment exists; the repayment itself carries no marker and zeroes the loan with its assertion. A card purchase takes no marker at all.
 
 ## 3. Currency Conversion
 
@@ -545,14 +545,14 @@ TOTAL         151.00
 The printed merchant resolves to the declared `barbershop`; the two legible lines keep their printed names, and the third keeps its printed amount alone because its name is not on the page in a form anyone can read:
 
 ```hledger
-2025-03-17 ! barbershop  ; scan 0000.pdf, activity: service, time: 15:42, timezone: UTC+08:00
+2025-03-17 barbershop  ; scan 0000.pdf, activity: service, time: 15:42, timezone: UTC+08:00
     expenses:services       92.50 HKD  ; item: haircut
     expenses:services       41.50 HKD  ; item: wash
     expenses:services       17.00 HKD
     assets:cash           -151.00 HKD
 ```
 
-Notes: what was left out is the third line's name, which is neither guessed nor dropped — its printed amount still posts, the entry stays pending until the owner names the line, and the header's bare `scan 0000.pdf` note is how the pair find each other again.
+Notes: what was left out is the third line's name, which is neither guessed nor dropped — its printed amount still posts, the entry carries no status marker because an unread field is not a debt to a person, the run asks the owner for the name, and the header's bare `scan 0000.pdf` note is how the pair find each other again.
 
 ## 14. Tags: the order the formatter keeps
 

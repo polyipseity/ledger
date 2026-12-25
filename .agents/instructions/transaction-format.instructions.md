@@ -17,7 +17,7 @@ YYYY-MM-DD [!|*] payee  ; activity: value, time: value, timezone: UTC+08:00
 ```
 
 - **Date**: ISO 8601, `YYYY-MM-DD`, and the transaction belongs to the month of that date.
-- **Status marker**: `!` pending, `*` cleared, nothing for an ordinary transaction. `!` is what a purchase on `liabilities:credit cards:` takes while the liability stands; what a loan entry's marker means is `../skills/ingest-lending/SKILL.md`'s.
+- **Status marker**: `!` outstanding, `*` settled, nothing for an ordinary transaction. A marker records a debt between people: an entry whose money others still owe you, or a significant amount you owe another person, until a settlement entry clears it. Ordinary consumption carries neither, a purchase on `liabilities:credit cards:` included, because a card balance is consumption rather than a debt to a person; the loan convention is `../skills/ingest-lending/SKILL.md`'s.
 - **Payee**: a name or a UUID that a prelude declares. Printed identifiers sit in parentheses before it, never in a tag; resolving the printed name is `../skills/ingest-payee/SKILL.md`'s and declaring the payee is `../skills/add-payee/SKILL.md`'s.
 - **Comment**: `;` then the parts, each `key: value` or a bare note, separated by a comma and a space. Which keys an entry needs is `../skills/ingest-tags/SKILL.md`'s.
 - **Posting**: an account, then an amount. A posting left without an amount is inferred from the others, and only one can be.
