@@ -23,7 +23,7 @@ A bank, credit-card, or wallet statement, a bank alert, or an app history handed
 
 **5. A clock difference of two minutes or less is written and reported.** A row that prints `12:34:56` against an entry holding `12:34`, or `12:36` or `12:32` against `12:34`, is applied without a question at the row's printed precision under `../ingest-time/SKILL.md`, and the table still lists both times. A row that prints a time against an entry holding none reports it as a change to confirm, because there is no difference to measure.
 
-**6. Anything larger, a moved date, or a contradicted amount is confirmed first.** A time that differs by more than two minutes, a row that moves the entry's date, and an amount the row contradicts are reported with the entry's value and the row's value, and written only after the owner confirms. An amount change moves the counterpart posting with it, so the entry still balances.
+**6. Anything larger, a moved date, or a contradicted amount is confirmed first.** A time that differs by more than two minutes, a row that moves the entry's date, and an amount the row contradicts are reported with the entry's value and the row's value, and written only after the owner confirms. An amount change moves the counterpart posting with it, so the entry still balances. A row that settles a posting carried in another commodity is the exception: it takes the pair `../ingest-currency/SKILL.md` rule 9 gives it rather than moving a counterpart.
 
 **7. The time is read in the zone the statement prints**, so a document from abroad keeps its own hour rather than being shifted into the home zone; what the `timezone:` key records, and the one zone it may name, is `../ingest-tags/SKILL.md`'s.
 

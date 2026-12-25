@@ -15,7 +15,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 **1. The table decides, and there is one table.** `../ingest/payee_mappings.yml` holds one alias per printed spelling, several of them resolving to a payee other aliases share, and every target is declared in `preludes/*.journal`. Before the lookup, a branch name, region, or terminal code on the printed name is ignored: the remaining name is what resolves, and no branch name, region, or terminal code appears as an alias in `payee_mappings.yml`. A printed name resolves through it, and an alias does not survive into a journal: `麥當勞`, `大家樂`, and `759阿信屋` appear in no header, because an alias is a lookup key rather than a payee.
 
-**2. An unmatched name stops that entry until the owner names its target.** A guess writes nothing: once the owner confirms a target, the alias joins `payee_mappings.yml` in the same change when that target is already declared, and goes through `../add-payee/SKILL.md` when it is not. `../ingest-octopus/SKILL.md` defers to this rule.
+**2. An unmatched name stops that entry until the owner names its target.** A guess writes nothing: once the owner confirms a target, the alias joins `payee_mappings.yml` in the same change when that target is already declared, and goes through `../add-payee/SKILL.md` when it is not. A logo the page prints illegibly states no name to match, so there the identifier shape decides instead (rule 7): the `9da2b39f` entry is one receipt number alone, and `9/098481` names that payee as surely as an alias would. `../ingest-octopus/SKILL.md` defers to this rule.
 
 **3. A value is a list, and two targets are a question.** An alias may list two payees (`餐飲 / 會所` → `A-1 Bakery`, `Saizeriya`), so the row's amount, its items, and its venue select between them — the table cannot. Where they do not, the row stops.
 
@@ -41,7 +41,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 **1.** Take the name as printed, with the row's amount, items, venue, and any identifier.
 
-**2.** Decide which authority answers: the SOPS mapping for a confidential name, `payee_mappings.yml` for an alias, a declaration in the preludes for a name already canonical.
+**2.** Decide which authority answers: the SOPS mapping for a confidential name, `payee_mappings.yml` for an alias, a declaration in the preludes for a name already canonical, and `id_mappings.yml` when the page prints no legible name at all.
 
 **3.** Resolve a multi-target alias from the row, and stop where the row does not decide.
 

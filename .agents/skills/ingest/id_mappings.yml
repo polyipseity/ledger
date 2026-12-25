@@ -25,6 +25,7 @@
     branch_id: "[0-9A-Fa-f]{4}"
     n_ref_id: "N\\d{11}"
 
+# The logo prints no legible name, so the receipt number identifies this payee.
 "9da2b39f-64b4-4721-a033-b50e84a4a76d":
   orders:
     - [receipt_no]

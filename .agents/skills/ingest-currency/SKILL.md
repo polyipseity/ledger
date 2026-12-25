@@ -29,6 +29,8 @@ A source that exchanges one commodity for another: a bank or card foreign-exchan
 
 **8. A conversion contributes no marker.** The entry's own event decides its marker — the `2026-01-19` sale is `*`, the `2026-04-13` redemption carries none — and the conversion legs never warrant one of their own.
 
+**9. A foreign-currency card charge settles in the card's own commodity.** A purchase charged in another commodity is an expense in that commodity, and its card posting carries that commodity until a card statement prints the settled amount. That statement updates the entry rather than adding one: the card posting takes the settled amount, the expense keeps its printed commodity, and `equity:conversions:<PAIR>` carries one leg per commodity with no `rate:`, because the statement prints two amounts rather than a rate. Until it arrives, the row stands booked at the printed amount and is named as an open amount, so a later document can fill it.
+
 ## Procedure
 
 **1.** Read the source for both amounts, both commodities, the printed rate, and any fee.
