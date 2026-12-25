@@ -4,6 +4,46 @@ include ../../../preludes/self.journal
     expenses:services:AI:Cline                                          10.60 USD
     liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093      -10.60 USD
 
+2026-11-25 (C277) 台蔡滷肉飯  ; activity: eating, duration: PT43M1S, eating: dinner, time: 20:27:31, timezone: UTC+08:00
+    expenses:food and drinks:dining                                     34.00 HKD  ; food_or_drink: 椒鹽甜不辣
+    expenses:food and drinks:dining                                     38.00 HKD  ; food_or_drink: 起司蛋餅
+    expenses:food and drinks:dining                                     73.00 HKD  ; food_or_drink: 鹽酥雞 + 小碗滷肉飯餐
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 鹽酥雞套餐
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 調味粉 + 多椒鹽粉
+    expenses:food and drinks:dining                                    -72.50 HKD  ; others' share
+    equity:friends:c8c2a002-b806-4d93-a543-5ff93dcab8b6                 72.50 HKD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6     -145.00 HKD
+
+2026-11-26 (117-082-000472, K2472) KFC  ; activity: eating, duration: PT1H7M50S, eating: afternoon tea, time: 14:52:10, timezone: UTC+08:00
+    expenses:food and drinks:dining                                     39.00 HKD  ; food_or_drink: 上校盛盒
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 香辣脆雞
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 經典蘑菇香飯(大)(正常醬汁)
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 格格脆薯塊
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 經典葡撻
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 百事可樂無糖(中) + 走冰
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -39.00 HKD
+
+2026-11-27 (484678, 180) Passione  ; activity: eating, eating: lunch, time: 12:49:42, timezone: UTC+08:00
+    expenses:food and drinks:dining                                     30.00 HKD  ; food_or_drink: Gelato Yuzu Inspiration
+    expenses:food and drinks:dining                                     30.00 HKD  ; food_or_drink: Gelato Guanaja 70% Chocolate
+    expenses:food and drinks:dining                                    -30.00 HKD  ; others' share
+    equity:friends:56bddbcb-8229-4f8f-96d6-1d7d9ee09c9f                 30.00 HKD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -60.00 HKD
+
+2026-11-28 (000-0187, 11A) TamJai SamGor  ; activity: eating, duration: PT47M22S, eating: afternoon tea, time: 14:45:46, timezone: UTC+08:00
+    expenses:food and drinks:dining                                     33.00 HKD  ; food_or_drink: F. 三哥港式常餐
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 沙嗲滑牛肉麵
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 炒蛋
+    expenses:food and drinks:drinks                                      0.00 HKD  ; food_or_drink: 熱咖啡 + 走攪棍 + 多奶
+    expenses:food and drinks:dining                                     33.00 HKD  ; food_or_drink: F. 三哥港式常餐
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 炒蛋
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 番茄湯滑牛肉通粉
+    expenses:food and drinks:drinks                                      0.00 HKD  ; food_or_drink: 熱阿華田
+    expenses:food and drinks:dining                                     -5.00 HKD  ; food_or_drink: [積分兌換] $5 現金券
+    expenses:food and drinks:dining                                    -30.50 HKD  ; others' share
+    equity:kins:families:3833b42e-dad3-425c-b254-904be68993e4           30.50 HKD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -61.00 HKD
+
 2026-11-30 ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: UTC+08:00
     expenses:depreciation
     assets:accumulated depreciation      -77.29 HKD  ; item: Apple iPad 10th 10.9″ WiFi 256GB(MPQA3ZP/A)Yellow
