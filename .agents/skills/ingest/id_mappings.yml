@@ -61,6 +61,13 @@
     receipt_id: "\\d{6}"
     table_number: "\\d{3}"
 
+"Cline":
+  orders:
+    - [receipt_id, invoice_id]
+  regex:
+    invoice_id: "RXCUWZLC-\\d{4}"
+    receipt_id: "\\d{4}-\\d{4}"
+
 "Dondonya":
   orders:
     - [receipt_no, table_number]
@@ -282,7 +289,13 @@
   regex:
     call_number: "\\d{1,4}"
     receipt_id: "S\\d{18}"
-    table_number: "\\d{1,3} [A-Z]"
+    table_number: "\\d{1,3}( [A-Z])?"
+
+"廿一堂 (Nijuuichi Don)":
+  orders:
+    - [receipt_no]
+  regex:
+    receipt_no: "\\d{5}"
 
 "快樂小羊火鍋餐廳":
   orders:

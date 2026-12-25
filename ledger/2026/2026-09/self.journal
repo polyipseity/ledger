@@ -1,5 +1,9 @@
 include ../../../preludes/self.journal
 
+2026-09-01 (2884-8062, RXCUWZLC-0001) Cline  ; activity: service, timezone: UTC+08:00
+    expenses:services:AI:Cline                                           5.30 USD  ; discount: First Month 50% Discount (50% off)
+    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093       -5.30 USD
+
 2026-09-30 ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: UTC+08:00
     expenses:depreciation
     assets:accumulated depreciation      -77.29 HKD  ; item: Apple iPad 10th 10.9″ WiFi 256GB(MPQA3ZP/A)Yellow

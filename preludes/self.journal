@@ -134,7 +134,9 @@ account equity:friends:5e758af5-23c0-4038-b161-06757132e875                     
 account equity:friends:7b5c0b55-7157-4ddd-a6a6-6b9d496f0a45                                       ; type: E
 account equity:friends:aeae0702-0509-4df7-806e-a2f5f8a2397e                                       ; type: E
 account equity:friends:aef44452-fb4d-4194-9e8f-d3abafc4f821                                       ; type: E
+account equity:friends:b0e8b52f-54f1-488b-80a6-c9a974b1d4cb                                       ; type: E
 account equity:friends:bfa32943-960d-4df1-9997-e2391f5551a1                                       ; type: E
+account equity:friends:c8c2a002-b806-4d93-a543-5ff93dcab8b6                                       ; type: E
 account equity:friends:dcc61afa-699f-4927-8ec5-8179d50f87d2                                       ; type: E
 account equity:friends:e058a619-cd7a-4ef6-a859-3825f15e8cbc                                       ; type: E
 account equity:friends:ef3d8ef0-6ddd-4ffe-9f5b-dda86ce0bcfa                                       ; type: E
@@ -200,6 +202,7 @@ account expenses:insurances:life:d2926e7a-1f12-4194-92be-978768d964a7           
 account expenses:repairs                                                                          ; type: X
 account expenses:services                                                                         ; type: X
 account expenses:services:AI                                                                      ; type: X
+account expenses:services:AI:Cline                                                                ; type: X
 account expenses:services:AI:Cursor                                                               ; type: X
 account expenses:services:clouds                                                                  ; type: X
 account expenses:services:clouds:Apple                                                            ; type: X
@@ -233,6 +236,7 @@ account liabilities:credit cards                                                
 account liabilities:credit cards:928bfdb5-c29d-4126-b22e-84ea35390156                             ; type: L
 account liabilities:credit cards:98f4ffe4-8cab-4a79-b54a-9a870d2a9bf8                             ; type: L
 account liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093                             ; type: L
+account liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6                             ; type: L
 account liabilities:deferred revenues:incomes                                                     ; type: L
 account liabilities:deferred revenues:incomes:tutoring                                            ; type: L
 account liabilities:loans:colleagues                                                              ; type: L
@@ -386,6 +390,7 @@ payee Café&Meal MUJI
 payee Candian Pizza
 payee Circle K
 payee Citybus/New World First Bus
+payee Cline
 payee Comebuytea
 payee Cursor
 payee DBS Bank
@@ -512,6 +517,7 @@ payee friends
 payee kins
 payee public light bus
 payee taxis
+payee 一團餃子
 payee 一粥麵 (Super Super Congee & Noodles)
 payee 一蘭 (Ichiran)
 payee 丸龜製麵
@@ -529,7 +535,9 @@ payee 富華冰室 (Fu Wah Cafe)
 payee 小方糖甜品 (Sugar Desserts)
 payee 小王牛肉麵
 payee 岡山一番店拉麵
+payee 川味美食
 payee 平昌 (Pyeong Chang Korean BBQ Restaurant)
+payee 廿一堂 (Nijuuichi Don)
 payee 快樂小羊火鍋餐廳
 payee 手作功夫茶 (Kong Fu Tea)
 payee 新昌電腦有限公司 (Sun Cheong Computer Co., LTD)

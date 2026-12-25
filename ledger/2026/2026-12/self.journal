@@ -1,5 +1,110 @@
 include ../../../preludes/self.journal
 
+2026-12-01 (2371-6159, RXCUWZLC-0004) Cline  ; activity: service, timezone: UTC+08:00
+    expenses:services:AI:Cline                                          10.60 USD
+    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093      -10.60 USD
+
+2026-12-08 (117-081-000182, K1182) KFC  ; activity: eating, duration: PT57M18S, eating: lunch, time: 13:02:42, timezone: UTC+08:00
+    expenses:food and drinks:dining                                     30.00 HKD  ; food_or_drink: 巴辣脆雞包餐
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 巴辣脆雞包(正常醬、要生菜、要番茄、要雞扒)
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 格格脆薯塊
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 百事可樂無糖(中) + 少冰
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -30.00 HKD
+
+2026-12-09 3833b42e-dad3-425c-b254-904be68993e4  ; activity: transfer, time: 14:45, timezone: UTC+08:00
+    assets:banks:eb3a5344-9cdb-471f-a489-ea8981329cd6:HKD savings     9 500.00 HKD
+    equity:kins:families:3833b42e-dad3-425c-b254-904be68993e4        -9 500.00 HKD
+
+2026-12-09 (5FCA) self  ; MOBILE WITHDRAWAL (09DEC26), activity: transfer, time: 14:58, timezone: UTC+08:00
+    assets:cash                                                       9 500.00 HKD
+    assets:banks:eb3a5344-9cdb-471f-a489-ea8981329cd6:HKD savings    -9 500.00 HKD
+
+2026-12-09 (000-0154, 3A) TamJai SamGor  ; activity: eating, duration: PT45M52S, eating: afternoon tea, time: 15:04:32, timezone: UTC+08:00
+    expenses:food and drinks:dining                                     33.00 HKD  ; food_or_drink: F. 三哥港式常餐
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 沙嗲滑牛肉麵
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 炒蛋
+    expenses:food and drinks:drinks                                      0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
+    expenses:food and drinks:dining                                     15.00 HKD  ; food_or_drink: A. 烘肉桂焦糖多士餐
+    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 烘肉桂焦糖多士
+    expenses:food and drinks:drinks                                      0.00 HKD  ; food_or_drink: 熱咖啡
+    expenses:food and drinks:dining                                    -15.00 HKD  ; others' share
+    equity:kins:families:3833b42e-dad3-425c-b254-904be68993e4           15.00 HKD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -48.00 HKD
+
+2026-12-09 3833b42e-dad3-425c-b254-904be68993e4  ; activity: transfer, time: 15:15, timezone: UTC+08:00
+    equity:kins:families:3833b42e-dad3-425c-b254-904be68993e4     9 500.00 HKD
+    assets:cash                                                  -9 500.00 HKD
+
+2026-12-10 (S012026121001700019, 117, 6 A) 川味美食  ; activity: eating, duration: PT1H11M47S, eating: afternoon tea, time: 16:03:13, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         39.00 HKD  ; food_or_drink: 7力又 + 小辣 + 加底
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 凍奶茶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -39.00 HKD
+
+2026-12-11 (67153) 廿一堂 (Nijuuichi Don)  ; activity: eating, eating: dinner, time: 17:31:32, timezone: UTC+08:00
+    expenses:food and drinks:dining                           71.00 HKD  ; food_or_drink: 廿一香蔥泡菜豚肉丼
+    expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: 大福
+    expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: 百事可樂無糖 + 走冰
+    expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: 增加配菜香蔥 (+3.0)
+    expenses:food and drinks:dining                           72.00 HKD  ; food_or_drink: 廿一香蔥泡菜牛肉丼
+    expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: 大福
+    expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: MUJI 焙茶梳打 + 走冰
+    expenses:food and drinks:dining                          -72.00 HKD  ; others' share
+    equity:friends:c8c2a002-b806-4d93-a543-5ff93dcab8b6      -71.00 HKD
+
+2026-12-13 (S012026121301700023, 128, 7) 川味美食  ; activity: eating, duration: PT58M8S, eating: afternoon tea, time: 15:31:52, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         31.00 HKD  ; food_or_drink: 7力又 + 小辣
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 凍奶茶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -31.00 HKD
+
+2026-12-16 (C??????????, FRN?????????????????????????, CCG61224460) self  ; activity: transfer, time: 07:34, timezone: UTC+08:00, via: eDDA
+    assets:digital:Octopus:abb12fe5-9fea-4bc4-b062-5a393eea2be2        200.00 HKD
+    assets:banks:eb3a5344-9cdb-471f-a489-ea8981329cd6:HKD savings     -200.00 HKD
+
+2026-12-16 (000-21971, 64) Genki Sushi  ; activity: eating, duration: PT46M42S, eating: dinner, time: 18:37:18, timezone: UTC+08:00
+    expenses:food and drinks:dining                                     24.00 HKD  ; food_or_drink: 蒲燒三文魚腩 ×2
+    expenses:food and drinks:dining                                     12.00 HKD  ; food_or_drink: 燒三文魚
+    expenses:food and drinks:dining                                     29.00 HKD  ; food_or_drink: 大阪章魚燒
+    expenses:food and drinks:dining                                     23.00 HKD  ; food_or_drink: 大阪風炸餃子
+    expenses:food and drinks:dining                                     28.00 HKD  ; food_or_drink: 腐皮烏冬
+    expenses:food and drinks:dining                                     14.00 HKD  ; food_or_drink: 厚燒玉子(芝士味)
+    expenses:food and drinks:dining                                     12.00 HKD  ; food_or_drink: 蟹柳卷
+    expenses:food and drinks:dining                                     12.00 HKD  ; food_or_drink: 蛋沙律
+    expenses:food and drinks:dining                                     12.00 HKD  ; food_or_drink: 蒜香牛油燒魷魚
+    expenses:food and drinks:dining                                     12.00 HKD  ; food_or_drink: 他他醬吉列蝦
+    expenses:food and drinks:dining                                     14.00 HKD  ; food_or_drink: 抹茶大福
+    expenses:food and drinks:dining                                     15.00 HKD  ; food_or_drink: 飛魚籽軍艦
+    expenses:food and drinks:fees                                       20.70 HKD  ; food_or_drink: 服務費 (10%)
+    expenses:food and drinks:dining                                   -103.50 HKD  ; others' share
+    expenses:food and drinks:fees                                      -10.35 HKD  ; others' share
+    equity:friends:c8c2a002-b806-4d93-a543-5ff93dcab8b6                113.85 HKD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6     -227.70 HKD
+
+2026-12-16 self  ; activity: reload, time: ??:??:??, timezone: UTC+08:00
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      200.00 HKD
+    assets:digital:Octopus:abb12fe5-9fea-4bc4-b062-5a393eea2be2           -200.00 HKD
+
+2026-12-18 (9/098481) 9da2b39f-64b4-4721-a033-b50e84a4a76d  ; activity: eating, eating: afternoon tea, time: 15:06:19, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         25.00 HKD  ; food_or_drink: 田園熱狗香辣薯角
+    expenses:food and drinks:dining                                          5.00 HKD  ; food_or_drink: 火腿絲扭紋粉(細)
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 即磨咖啡 + 多奶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -30.00 HKD
+
+2026-12-22 (753-4442, 12) 一團餃子  ; activity: eating, duration: PT28M12S, eating: lunch, time: 12:55:06, timezone: UTC+08:00
+    expenses:food and drinks:dining                                     56.00 HKD  ; food_or_drink: 燒椒味撈撈餃蔥油拌麵(4 隻) + 大白菜牛肉
+    expenses:food and drinks:dining                                     56.00 HKD  ; food_or_drink: 燒椒味撈撈餃蔥油拌麵(4 隻) + 粟米豬肉
+    expenses:food and drinks:dining                                     52.00 HKD  ; food_or_drink: 台式肉燥蔥油拌麵
+    expenses:food and drinks:drinks                                     12.00 HKD  ; food_or_drink: 凍檸茶 + 少甜
+    expenses:food and drinks:dining                                   -112.00 HKD  ; others' share
+    expenses:food and drinks:drinks                                    -12.00 HKD  ; others' share
+    equity:friends:02f358e9-368a-40e8-875f-12a660a27abe                 68.00 HKD
+    equity:friends:b0e8b52f-54f1-488b-80a6-c9a974b1d4cb                 56.00 HKD
+    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093     -176.00 HKD
+
+2026-12-23 (S01202612230160?027, 96, 6 A) 川味美食  ; activity: eating, duration: PT41M17S, eating: lunch, time: 14:58:43, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         31.00 HKD  ; food_or_drink: 7力又 + 中辣
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 凍奶茶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -31.00 HKD
+
 2026-12-31 ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: UTC+08:00
     expenses:depreciation
     assets:accumulated depreciation      -77.29 HKD  ; item: Apple iPad 10th 10.9″ WiFi 256GB(MPQA3ZP/A)Yellow
