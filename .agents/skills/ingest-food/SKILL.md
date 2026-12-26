@@ -13,7 +13,7 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 ## Rules
 
-**1. The print is the list.** Each line on the print is its own posting and its own `food_or_drink:` tag, in print order. Never fold the print into one sum, and never stand a placeholder in for a line. A printed total larger than the lines covers another order that shares the print, so the entry books the lines' own sum: the 2026-11-25 HKUST ticket totals `131.00` while its lines add to `65.00`, and `65.00` is what it books.
+**1. The print is the list.** Each line on the print is its own posting and its own `food_or_drink:` tag, in print order. Never fold the print into one sum, and never stand a placeholder in for a line. A printed total larger than the lines covers another order that shares the print, so the entry books the lines' own sum: the 2026-11-25 HKUST ticket totals `131.00` while its lines add to `65.00`, and `65.00` is what it books. A total the print rounds to a whole dollar is not a larger sum either: the lines keep their own amounts and the difference takes its own posting, so `112.80` of lines against a printed `113.00` books `0.20` as `food_or_drink: rounding`.
 
 **2. Free on paper is free on the print.** A part of a bundle has a `0.00` posting only when the print has it. A drink at no cost is `expenses:food and drinks:drinks`. Do not add a drink the print does not have. Drop a `$0` line that only has the service (`堂食`, `外賣`, `自取`).
 
@@ -21,7 +21,7 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 **4. A change joins its line; a line does not join another.** A change to how the dish is made, and a chosen option such as a dumpling filling, joins its base line inside one tag through `+` (`奶茶 + 多奶`, `餃子 + 大白菜牛肉`). A modifier never stands alone. Two dishes at full price never join with `+`. For how the tags on one line are separated, see `../ingest-tags/SKILL.md`.
 
-**5. Drop the markers, keep the name.** Drop an order or service mark (`配`, `堂食`, `外賣`, `自取`, the set mark `餐`, `(早)`/`(午)`/`(晚)`, a sub-line mark such as `**`, a stray leading `+`). Every other character on the print is the name, with the code on the line included (`091421 LA BOULANGERIE BREAD`), and a name the print cuts off stays cut off rather than completed.
+**5. Drop the markers, keep the name.** Drop an order or service mark (`配`, `堂食`, `外賣`, `自取`, the set mark `餐`, `(早)`/`(午)`/`(晚)`, a sub-line mark such as `**`, a stray leading `+`). Every other character on the print is the name, with the code on the line included (`091421 LA BOULANGERIE BREAD`), and a name the print cuts off stays cut off rather than completed. An option slot the print leaves unfilled (`不用加配, 謝謝`) is not a line at all, and a slot it fills keeps the print's own words inside its dish name (`雞扒蘑菇汁桶飯(不用加配芝士)`).
 
 **6. Read a misprint as the dish.** A name on the print that is a typo of the dish is written as the dish, and `易通粉` is `湯通粉`. Put the fix in the entry, never in `../ingest/food_translations.yml`, since that file is for another language, while this fixes a slip of the press. A cryptic short form on the print is the name: keep it as printed rather than expanding it into the dish.
 
@@ -29,15 +29,15 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 **8. Write a count with `×`.** Write a count as `×` and a digit (`火腿 ×2`). For how a tag value holds a `"` or a comma, see the quote rule in `../ingest-tags/SKILL.md`.
 
-**9. No read, no name.** A line you cannot read is `food_or_drink: (unknown)`, one per line on the print, and never put a made up name in place of the print.
+**9. No read, no name.** A line you cannot read is `food_or_drink: (unknown)`, one per line on the print, and never put a made up name in place of the print. A token inside an otherwise readable line that will not resolve is left out of that name and reported, never guessed.
 
 **10. A voucher is a negative expense.** A coupon, cash card or points line on the print has its own negative `expenses:food and drinks:dining` posting. Its tag has the label from the print word for word. The rest goes to who paid the bill (rule 12).
 
-**11. Eating is `interval` desired, from order time to paid time.** Under `../ingest-time/SKILL.md`, parse the order or start time and the paid or end time, let the filename supply the end the print omits (usually the end, and the start when the print carries only the end), keep the printed start time at its precision, and compute `duration:` with zero-padded seconds. Leave out `duration:` under `PT2M`: time spent at the table is not a `duration:`.
+**11. Eating is `interval` desired, from order time to paid time.** Under `../ingest-time/SKILL.md`, parse the order or start time and the paid or end time, let the filename supply the end the print omits, keep the printed time at its precision, and compute `duration:` with zero-padded seconds. A slip that prints one clock still has an interval: that clock is the start, and the filename ends it. Leave out `duration:` under `PT2M`: time spent at the table is not a `duration:`.
 
 **12. The payer divides the bill.** `../ingest-payer/SKILL.md` can settle who paid and which account pays the bill; this rule divides the bill once the payer is known and the end-of-run question in `../ingest/SKILL.md` confirms a shared consumption row over `50.00 HKD`. When one payment posting covers the whole bill, which a card or wallet charge does, the itemized expenses stay whole, every other person's share is one negative expense line `; others' share` on each account it touches, and their share is one positive `equity:friends:<uuid>` posting, or the `equity:kins:` account the prelude declares. When someone else paid their part at the counter, the payment posting never covers it, so no negative expense line appears and their share is one negative equity posting. If a friend puts money down for you and you will repay it as a loan, see `../ingest-lending/SKILL.md`.
 
-**13. The language on the print wins.** Keep each name in the language on the print, with `../ingest/food_translations.yml` giving a name the owner has approved. Nothing else is translated.
+**13. The language on the print wins.** Keep each name in the language on the print, with `../ingest/food_translations.yml` giving a name the owner has approved. Nothing else is translated, and a name the print does not carry at all is written in English.
 
 ## Procedure
 
