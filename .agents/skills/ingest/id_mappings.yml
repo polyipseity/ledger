@@ -101,6 +101,17 @@
     table_number: "\\d{1,4}"
     transaction_id: "[0-9A-Z]{10,}"
 
+# Fusion prints 店鋪 00463, 收銀機 002, 單號 #0106, which is written (shop/register#serial),
+# and an unlabeled 21-digit number beside the barcode whose last eight digits are the date.
+"Fusion":
+  orders:
+    - [barcode, shop_id, register_id, serial_no]
+  regex:
+    barcode: "\\d{21}"
+    register_id: "\\d{3}"
+    serial_no: "\\d{4}"
+    shop_id: "\\d{5}"
+
 "Genki Sushi":
   orders:
     - [receipt_id, table_number]
@@ -211,6 +222,7 @@
   orders:
     - [receipt_id, call_number, table_number]
     - [receipt_id, table_number]
+    - [receipt_id]
   regex:
     call_number: "\\d{4}"
     receipt_id: "(?:(?:\\d{3}-)?\\d{4}|\\d{12})"
