@@ -25,7 +25,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 **6. The mapping is looked up, not decrypted.** `bun run secrets list` and `bun run secrets grep <pattern>` read keys while locked. A value lookup auto-starts the daemon, or replaces a locked or expired one after it stops. The daemon decrypts once with the caller's available identity and locks and exits after its bounded window. An unresolved confidential name is a question: the daemon returns the UUID, or the name stays unresolved; the daemon's answer carries the UUID and not the value.
 
-**7. Identifier order and shape come from `id_mappings.yml`.** Each mapped payee gets a list of acceptable orders plus regex hints, and identifiers sit in parentheses before the payee, never in a tag — a large share of the ledger's headers already carry such a group. `../ingest-tags/SKILL.md` owns the tags.
+**7. Identifier order and shape come from `id_mappings.yml`.** Each mapped payee gets a list of acceptable orders plus regex hints, and identifiers sit in parentheses before the payee, never in a tag — a large share of the ledger's headers already carry such a group. An identifier printed without a label, such as the digits beside a barcode, is recorded like a named one. `../ingest-tags/SKILL.md` owns the tags.
 
 **8. A UUID payee that prints identifiers needs its own entry.** The mapping's key is the payee string, so some entries are keyed by a UUID.
 

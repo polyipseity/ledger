@@ -19,7 +19,7 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 **3. Keep a charge apart.** A service charge, a charge to bring the food or a tip is its own `expenses:food and drinks:fees` posting with its words from the print. Never put it into a line.
 
-**4. A change joins its line; a line does not join another.** A change to how the dish is made, and a chosen option such as a dumpling filling, joins its base line inside one tag through `+` (`奶茶 + 多奶`, `餃子 + 大白菜牛肉`). A modifier never stands alone. Two dishes at full price never join with `+`. For how the tags on one line are separated, see `../ingest-tags/SKILL.md`.
+**4. A change joins its line; a line does not join another.** A change to how the dish is made, and a chosen option such as a dumpling filling, joins its base line inside one tag through `+` (`奶茶 + 多奶`, `餃子 + 大白菜牛肉`). A modifier never stands alone, and a change the print prices is its own posting instead (`轉烏冬` `5.00`, `轉蒟蒻麵底` `5.00`). Two dishes at full price never join with `+`. For how the tags on one line are separated, see `../ingest-tags/SKILL.md`.
 
 **5. Drop the markers, keep the name.** Drop an order or service mark (`配`, `堂食`, `外賣`, `自取`, the set mark `餐`, `(早)`/`(午)`/`(晚)`, a sub-line mark such as `**`, a stray leading `+`). Every other character on the print is the name, with the code on the line included (`091421 LA BOULANGERIE BREAD`), and a name the print cuts off stays cut off rather than completed. An option slot the print leaves unfilled (`不用加配, 謝謝`) is not a line at all, and a slot it fills keeps the print's own words inside its dish name (`雞扒蘑菇汁桶飯(不用加配芝士)`).
 
@@ -31,7 +31,7 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 **9. No read, no name.** A line you cannot read is `food_or_drink: (unknown)`, one per line on the print, and never put a made up name in place of the print. A token inside an otherwise readable line that will not resolve is left out of that name and reported, never guessed. A faint print is settled by the chain's own menu name only when every character that does read matches it, and the report says the name came from the menu rather than from the paper.
 
-**10. A voucher is a negative expense.** A coupon, cash card or points line on the print has its own negative `expenses:food and drinks:dining` posting. Its tag has the label from the print word for word. The rest goes to who paid the bill (rule 12).
+**10. A voucher is a negative expense.** A coupon, cash card or points line on the print has its own negative `expenses:food and drinks:dining` posting. Its tag has the label from the print word for word. A discount the print names only by its rate takes its own negative posting too, with `discount: <rate>` (`5%`). The rest goes to who paid the bill (rule 12).
 
 **11. Eating is `interval` desired, from order time to paid time.** Under `../ingest-time/SKILL.md`, parse the order or start time and the paid or end time, let the filename supply the end the print omits, keep the printed time at its precision, and compute `duration:` with zero-padded seconds. A slip that prints one clock still has an interval: that clock is the start, and the filename ends it. Two clocks seconds apart, the bill's own and the wallet's settle, are one moment rather than two ends, so that moment is the start; clocks minutes apart, a `20:25` bill and a `20:58` settle, bound the interval on the paper. Leave out `duration:` under `PT2M`: time spent at the table is not a `duration:`.
 
