@@ -64,6 +64,8 @@
     kiosk_code: "K\\d{3,4}"
     receipt_id: "\\d{6}"
 
+# Some prints carry no tender block; every slip settled on the Octopus card, as the
+# fuller prints' own Octopus lines show.
 "Cafe 100%":
   orders:
     - [transaction_id, table_number]

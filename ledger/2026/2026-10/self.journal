@@ -4,6 +4,16 @@ include ../../../preludes/self.journal
     expenses:services:AI:Cline                                          10.60 USD
     liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093      -10.60 USD
 
+2026-10-29 (41299811, 18) Cafe 100%  ; activity: eating, duration: PT36M45S, eating: breakfast, time: 11:23:15, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: （四）雪菜肉絲湯即食麵 + 即食麵 + 不加配 + 蒜香牛油多士
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
+
+2026-10-30 (12/123193) 9da2b39f-64b4-4721-a033-b50e84a4a76d  ; activity: eating, duration: PT38M38S, eating: lunch, time: 12:51:22, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         32.00 HKD  ; food_or_drink: 番茄雞蛋拌麵
+    expenses:food and drinks:drinks                                          4.50 HKD  ; food_or_drink: 即磨咖啡 + 多奶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -36.50 HKD
+
 2026-10-31 ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: UTC+08:00
     expenses:depreciation
     assets:accumulated depreciation      -77.29 HKD  ; item: Apple iPad 10th 10.9″ WiFi 256GB(MPQA3ZP/A)Yellow
