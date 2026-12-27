@@ -23,7 +23,7 @@ include ../../../preludes/self.journal
 2026-10-07 (0641) TamJai SamGor  ; activity: eating, eating: afternoon tea, time: 14:37:55, timezone: UTC+08:00
     expenses:food and drinks:dining                                         24.00 HKD  ; food_or_drink: T1. 三哥土匪雞翼炸醬酸菜飯餐
     expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 三哥土匪雞翼炸醬酸菜飯
-    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: (unknown)
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 柑桔檸檬
     expenses:food and drinks:dining                                          6.00 HKD  ; food_or_drink: 炒蛋多士
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -30.00 HKD
 
