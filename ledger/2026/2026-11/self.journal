@@ -5,27 +5,20 @@ include ../../../preludes/self.journal
     liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093      -10.60 USD
 
 2026-11-01 (117-083-000686, K3686) KFC  ; activity: eating, duration: PT1H12M12S, eating: lunch, time: 14:17:48, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         39.50 HKD  ; food_or_drink: R3 韓辣三連芝雞扒桶飯餐
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 韓辣三連芝雞扒桶飯
-    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 百事可樂無糖(中)(正常冰)
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 經典蘑菇汁
+    expenses:food and drinks:dining                                         39.50 HKD  ; food_or_drink: R3 韓辣三連芝雞扒桶飯餐, food_or_drink: 百事可樂無糖(中)(正常冰), food_or_drink: 經典蘑菇汁, food_or_drink: 韓辣三連芝雞扒桶飯
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -39.50 HKD
 
 2026-11-02 (41301196, 17) Cafe 100%  ; activity: eating, duration: PT29M6S, eating: breakfast, time: 10:15:54, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: （一）五香肉丁湯即食麵 + 即食麵 + 不加配 + 蒜香牛油多士
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 不加配, food_or_drink: 即食麵, food_or_drink: 蒜香牛油多士, food_or_drink: （一）五香肉丁湯即食麵
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
 2026-11-02 (58C75E/9834, 163, 44) McDonald's  ; activity: eating, duration: PT23M53S, eating: dinner, time: 21:06:07, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         35.50 HKD  ; food_or_drink: McNuggets 6pcs L Meal
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: Hot Mustard Sauce
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: Fries (L)
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: Seaweed Seasoning
-    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: Coke No Sugar (L)
+    expenses:food and drinks:dining                                         35.50 HKD  ; food_or_drink: Coke No Sugar (L), food_or_drink: Fries (L), food_or_drink: Hot Mustard Sauce, food_or_drink: McNuggets 6pcs L Meal, food_or_drink: Seaweed Seasoning
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -35.50 HKD
 
 2026-11-03 (41301566, 61) Cafe 100%  ; activity: eating, duration: PT26M30S, eating: breakfast, time: 10:43:30, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: （二）雪菜肉絲湯即食麵 + 即食麵 + 不加配 + 蒜香牛油多士
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 不加配, food_or_drink: 即食麵, food_or_drink: 蒜香牛油多士, food_or_drink: （二）雪菜肉絲湯即食麵
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
@@ -39,22 +32,17 @@ include ../../../preludes/self.journal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
 2026-11-06 (41302585, 83) Cafe 100%  ; activity: eating, duration: PT33M16S, eating: breakfast, time: 09:56:44, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: （五）厚切餐肉粒湯即食麵 + 即食麵 + 不加配 + 蒜香牛油多士
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 不加配, food_or_drink: 即食麵, food_or_drink: 蒜香牛油多士, food_or_drink: （五）厚切餐肉粒湯即食麵
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
 2026-11-06 (58C7BF/4522, 694, 43) McDonald's  ; activity: eating, duration: PT49M14S, eating: dinner, time: 18:10:46, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         35.50 HKD  ; food_or_drink: McNuggets 6pcs L Meal
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: Hot Mustard Sauce
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: Fries (L)
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: Seaweed Seasoning
-    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: Coke No Sugar (L)
+    expenses:food and drinks:dining                                         35.50 HKD  ; food_or_drink: Coke No Sugar (L), food_or_drink: Fries (L), food_or_drink: Hot Mustard Sauce, food_or_drink: McNuggets 6pcs L Meal, food_or_drink: Seaweed Seasoning
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -35.50 HKD
 
 2026-11-08 (000-0038, 15A) TamJai SamGor  ; activity: eating, duration: PT33M45S, eating: breakfast, time: 10:27:43, timezone: UTC+08:00
     expenses:food and drinks:dining                                         36.00 HKD  ; food_or_drink: A4. 三哥醒晨早餐
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: A4醒晨早餐
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 烘底牛油多士 + 炒蛋(大)
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: A4醒晨早餐, food_or_drink: 炒蛋(大), food_or_drink: 烘底牛油多士
     expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 家鄉泡米通粉
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶 + 走攪棍
     expenses:food and drinks:dining                                         -3.00 HKD  ; food_or_drink: [積分兌換] $3早餐現金券
@@ -66,10 +54,7 @@ include ../../../preludes/self.journal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
 2026-11-09 (58C75E/1053, 702, 44) McDonald's  ; activity: eating, duration: PT55M1S, eating: dinner, time: 18:34:59, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: McNuggets 6pcs Meal
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: Hot Mustard Sauce
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: Fries (M)
-    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: Hot Local Milk Tea
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: Fries (M), food_or_drink: Hot Local Milk Tea, food_or_drink: Hot Mustard Sauce, food_or_drink: McNuggets 6pcs Meal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
 2026-11-10 (000-0199, 3B) TamJai SamGor  ; activity: eating, duration: PT48M24S, eating: afternoon tea, time: 14:58:31, timezone: UTC+08:00
@@ -85,11 +70,11 @@ include ../../../preludes/self.journal
 
 2026-11-12 (000-0391, 33B) TamJai SamGor  ; activity: eating, duration: PT53M13S, eating: dinner, time: 20:17:26, timezone: UTC+08:00
     expenses:food and drinks:dining                           76.00 HKD  ; food_or_drink: 砂砂撈米線重量級1人餐
-    expenses:food and drinks:dining                            2.00 HKD  ; food_or_drink: 砂砂撈米線 + 溏心蛋 + 滷牛肉 + 米線底 + 10 小辣 + 走莞茜及葱花
+    expenses:food and drinks:dining                            2.00 HKD  ; food_or_drink: 溏心蛋, food_or_drink: 滷牛肉, food_or_drink: 砂砂撈米線 + 10 小辣 + 走莞茜及葱花, food_or_drink: 米線底
     expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: 雞軟骨串燒
     expenses:food and drinks:drinks                            0.00 HKD  ; food_or_drink: 凍檸檬茶 + 少冰 + 少甜
     expenses:food and drinks:dining                           63.00 HKD  ; food_or_drink: 好_抵!!晚市1人套餐
-    expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: 砂砂湯腩肉魚蛋娃娃菜米線 + 魚蛋 + 娃娃菜 + 腩肉 + 小辣 + 少麻 + 米線爽 + 米線底
+    expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: 娃娃菜, food_or_drink: 砂砂湯腩肉魚蛋娃娃菜米線 + 小辣 + 少麻 + 米線爽, food_or_drink: 米線底, food_or_drink: 腩肉, food_or_drink: 魚蛋
     expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: 腩肉串燒
     expenses:food and drinks:drinks                            0.00 HKD  ; food_or_drink: 凍奶茶 + 少甜 + 少冰 + 多奶
     expenses:food and drinks:dining                          -28.20 HKD  ; food_or_drink: 【VIP優惠】惠顧滿$80享晚市八折優惠（每日限用一次）
@@ -102,39 +87,28 @@ include ../../../preludes/self.journal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -30.00 HKD
 
 2026-11-14 (117-082-000738, K2738) KFC  ; activity: eating, duration: PT48M21S, eating: lunch, time: 12:41:39, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         39.00 HKD  ; food_or_drink: R1 雞扒蘑菇汁桶飯餐
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 雞扒蘑菇汁桶飯
-    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 美年達(中)(走冰)
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 經典蘑菇香飯(普通)(正常醬汁)
+    expenses:food and drinks:dining                                         39.00 HKD  ; food_or_drink: R1 雞扒蘑菇汁桶飯餐, food_or_drink: 經典蘑菇香飯(普通)(正常醬汁), food_or_drink: 美年達(中)(走冰), food_or_drink: 雞扒蘑菇汁桶飯
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -39.00 HKD
 
 2026-11-15 (41305744, 19) Cafe 100%  ; activity: eating, duration: PT30M53S, eating: breakfast, time: 11:29:07, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         35.00 HKD  ; food_or_drink: （早）無糖高纖鮮奶麥皮 配蛋治
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 鮮奶滑蛋三文治 + 留邊
+    expenses:food and drinks:dining                                         35.00 HKD  ; food_or_drink: 無糖高纖鮮奶麥皮, food_or_drink: 鮮奶滑蛋三文治 + 留邊
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -35.00 HKD
 
 2026-11-16 (000-0029, 2C) TamJai SamGor  ; activity: eating, duration: PT34M23S, eating: breakfast, time: 10:18:55, timezone: UTC+08:00
     expenses:food and drinks:dining                                         36.00 HKD  ; food_or_drink: A4. 三哥醒晨早餐
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: A4醒晨早餐
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 烘底牛油多士 + 炒蛋(大)
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: A4醒晨早餐, food_or_drink: 炒蛋(大), food_or_drink: 烘底牛油多士
     expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 家鄉泡米通粉
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶 + 走攪棍
     expenses:food and drinks:dining                                         -3.00 HKD  ; food_or_drink: [積分兌換] $3早餐現金券
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -33.00 HKD
 
 2026-11-17 (117-082-000191, K2191) KFC  ; activity: eating, duration: PT56M34S, eating: lunch, time: 13:03:26, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         39.00 HKD  ; food_or_drink: 上校盛盒
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 香辣脆雞
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 經典蘑菇香飯(大)(正常醬汁)
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 經典葡撻1個
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 格格脆薯塊
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 百事可樂無糖(中)(少冰)
+    expenses:food and drinks:dining                                         39.00 HKD  ; food_or_drink: 上校盛盒, food_or_drink: 格格脆薯塊, food_or_drink: 百事可樂無糖(中)(少冰), food_or_drink: 經典葡撻1個, food_or_drink: 經典蘑菇香飯(大)(正常醬汁), food_or_drink: 香辣脆雞
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -39.00 HKD
 
 2026-11-18 (41306750, 19) Cafe 100%  ; activity: eating, duration: PT23M27S, eating: breakfast, time: 11:26:33, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 腸仔火腿絲湯即食麵
-    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 即食麵 + 不加配 + 蒜香牛油多士
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 不加配, food_or_drink: 即食麵, food_or_drink: （三）腸仔火腿絲湯即食麵
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
@@ -193,7 +167,7 @@ include ../../../preludes/self.journal
 2026-11-25 (C277) 台蔡滷肉飯  ; activity: eating, duration: PT43M1S, eating: dinner, time: 20:27:31, timezone: UTC+08:00
     expenses:food and drinks:dining                                     34.00 HKD  ; food_or_drink: 椒鹽甜不辣
     expenses:food and drinks:dining                                     38.00 HKD  ; food_or_drink: 起司蛋餅
-    expenses:food and drinks:dining                                     73.00 HKD  ; food_or_drink: 鹽酥雞 + 小碗滷肉飯餐
+    expenses:food and drinks:dining                                     73.00 HKD  ; food_or_drink: 小碗滷肉飯餐, food_or_drink: 鹽酥雞
     expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 鹽酥雞套餐
     expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 調味粉 + 多椒鹽粉
     expenses:food and drinks:dining                                    -72.50 HKD  ; others' share
@@ -201,12 +175,7 @@ include ../../../preludes/self.journal
     liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6     -145.00 HKD
 
 2026-11-26 (117-082-000472, K2472) KFC  ; activity: eating, duration: PT1H7M50S, eating: afternoon tea, time: 14:52:10, timezone: UTC+08:00
-    expenses:food and drinks:dining                                     39.00 HKD  ; food_or_drink: 上校盛盒
-    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 香辣脆雞
-    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 經典蘑菇香飯(大)(正常醬汁)
-    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 格格脆薯塊
-    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 經典葡撻
-    expenses:food and drinks:dining                                      0.00 HKD  ; food_or_drink: 百事可樂無糖(中) + 走冰
+    expenses:food and drinks:dining                                     39.00 HKD  ; food_or_drink: 上校盛盒, food_or_drink: 格格脆薯塊, food_or_drink: 百事可樂無糖(中) + 走冰, food_or_drink: 經典葡撻, food_or_drink: 經典蘑菇香飯(大)(正常醬汁), food_or_drink: 香辣脆雞
     liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -39.00 HKD
 
 2026-11-27 (484678, 180) Passione  ; activity: eating, eating: lunch, time: 12:49:42, timezone: UTC+08:00
