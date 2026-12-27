@@ -64,8 +64,9 @@
     kiosk_code: "K\\d{3,4}"
     receipt_id: "\\d{6}"
 
-# Some prints carry no tender block; every slip settled on the Octopus card, as the
-# fuller prints' own Octopus lines show.
+# The 上菜紙 family prints no tender block and sometimes no logo either, so the
+# eight-digit number and the 檯號 decide, and every slip settled on the Octopus
+# card, as the fuller prints' own Octopus lines show.
 "Cafe 100%":
   orders:
     - [transaction_id, table_number]
@@ -358,9 +359,11 @@
 "沙嗲王 (Satay King)":
   orders:
     - [receipt_id, kiosk_code]
+    - [receipt_id, table_number]
   regex:
     kiosk_code: "\\d{1,}"
-    receipt_id: "\\d{5,}\\/\\d{3}"
+    receipt_id: "(?:\\d{5,}\\/\\d{3}|\\d{5}_\\d{2})"
+    table_number: "\\d{1,}\\/\\d{1,}"
 
 "紅豆餐室":
   orders:
