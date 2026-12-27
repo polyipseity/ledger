@@ -4,6 +4,32 @@ include ../../../preludes/self.journal
     expenses:services:AI:Cline                                           5.30 USD  ; discount: First Month 50% Discount (50% off)
     liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093       -5.30 USD
 
+2026-09-23 (0619) TamJai SamGor  ; activity: eating, eating: afternoon tea, time: 14:34:24, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         24.00 HKD  ; food_or_drink: T1. 三哥土匪雞翼炸醬酸菜飯餐
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 三哥土匪雞翼炸醬酸菜飯
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 罐裝無糖可樂 + 走飲管
+    expenses:food and drinks:dining                                          6.00 HKD  ; food_or_drink: 炒蛋多士
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -30.00 HKD
+
+2026-09-24 (000-0186, 8A) TamJai SamGor  ; activity: eating, duration: PT45M3S, eating: afternoon tea, time: 15:06:05, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         33.00 HKD  ; food_or_drink: F. 三哥港式常餐
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 沙嗲滑牛肉麵
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 炒蛋
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱阿華田 + 走攪棍
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -33.00 HKD
+
+2026-09-28 (C250) 台蔡滷肉飯  ; activity: eating, duration: PT54M27S, eating: dinner, time: 19:14:46, timezone: UTC+08:00
+    expenses:food and drinks:dining                           73.00 HKD  ; food_or_drink: 溫泉蛋, food_or_drink: 滷肉乾拌麵, food_or_drink: 珍珠烏龍奶茶 + 凍 + 走甜 + 少冰
+    expenses:food and drinks:dining                           93.00 HKD  ; food_or_drink: 冬瓜茶 + 少冰, food_or_drink: 藥膳排骨麵
+    expenses:food and drinks:dining                           34.00 HKD  ; food_or_drink: 椒鹽甜不辣
+    expenses:food and drinks:dining                           38.00 HKD  ; food_or_drink: 起司蛋餅
+    expenses:food and drinks:dining                         -119.00 HKD  ; others' share
+    equity:friends:4491140b-7e34-48fe-8e3d-aca591ed6d6e     -119.00 HKD
+
+2026-09-30 (117-083-000240, K3240) KFC  ; activity: eating, duration: PT41M28S, eating: dinner, time: 20:18:32, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         39.00 HKD  ; food_or_drink: R1 雞扒蘑菇汁桶飯餐, food_or_drink: 百事可樂無糖(中)(走冰), food_or_drink: 經典蘑菇香飯(普通)(正常醬汁), food_or_drink: 雞扒蘑菇汁桶飯
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -39.00 HKD
+
 2026-09-30 ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: UTC+08:00
     expenses:depreciation
     assets:accumulated depreciation      -77.29 HKD  ; item: Apple iPad 10th 10.9″ WiFi 256GB(MPQA3ZP/A)Yellow

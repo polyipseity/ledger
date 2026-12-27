@@ -4,6 +4,29 @@ include ../../../preludes/self.journal
     expenses:services:AI:Cline                                          10.60 USD
     liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093      -10.60 USD
 
+2026-10-01 (000-0176, 4A) TamJai SamGor  ; activity: eating, duration: PT39M13S, eating: afternoon tea, time: 14:48:19, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         33.00 HKD  ; food_or_drink: F. 三哥港式常餐
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 沙嗲滑牛肉麵
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 炒蛋
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱阿華田 + 走攪棍
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -33.00 HKD
+
+2026-10-04 (117-083-000586, K3566) KFC  ; activity: eating, duration: PT44M48S, eating: lunch, time: 13:15:12, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         33.00 HKD  ; food_or_drink: R1 雞扒蘑菇汁桶飯餐, food_or_drink: 百事可樂無糖(中)(走冰), food_or_drink: 雞扒蘑菇汁桶飯
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -33.00 HKD
+
+2026-10-06 (41292245, 14) Cafe 100%  ; activity: eating, duration: PT34M6S, eating: afternoon tea, time: 14:55:54, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         33.00 HKD  ; food_or_drink: 巴馬臣芝士軟包, food_or_drink: 炒滑蛋, food_or_drink: 雪菜肉絲湯米粉
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -33.00 HKD
+
+2026-10-07 (0641) TamJai SamGor  ; activity: eating, eating: afternoon tea, time: 14:37:55, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         24.00 HKD  ; food_or_drink: T1. 三哥土匪雞翼炸醬酸菜飯餐
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 三哥土匪雞翼炸醬酸菜飯
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: (unknown)
+    expenses:food and drinks:dining                                          6.00 HKD  ; food_or_drink: 炒蛋多士
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -30.00 HKD
+
 2026-10-08 (14/146172) 9da2b39f-64b4-4721-a033-b50e84a4a76d  ; activity: eating, duration: PT22M26S, eating: afternoon tea, time: 15:07:34, timezone: UTC+08:00
     expenses:food and drinks:dining                                         25.00 HKD  ; food_or_drink: 田園熱狗香辣薯角
     expenses:food and drinks:dining                                          5.00 HKD  ; food_or_drink: 火腿絲米粉(細)
