@@ -105,7 +105,7 @@ When the receipt already prints a standalone add-on or side dish as its own line
 
 ```text
 2026-03-09 (202603096752, 5124, K2) TamJai SamGor  ; activity: eating, eating: afternoon tea, time: 16:00:15, timezone: UTC+08:00
-    expenses:food and drinks:dining      43.00 HKD  ; food_or_drink: 米線爽 + 腩肉, food_or_drink: 罐裝無糖可樂, food_or_drink: 鮮冬菇, food_or_drink: 麻辣湯底 + 3小辣, food_or_drink: 麻辣脆肉鮮冬菇米線
+    expenses:food and drinks:dining      43.00 HKD  ; food_or_drink: 米線爽, food_or_drink: 腩肉, food_or_drink: 罐裝無糖可樂, food_or_drink: 鮮冬菇, food_or_drink: 麻辣湯底 + 3小辣, food_or_drink: 麻辣脆肉鮮冬菇米線
     assets:digital:Octopus cards:...    -43.00 HKD
 ```
 
