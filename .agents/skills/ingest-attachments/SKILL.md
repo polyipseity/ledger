@@ -27,7 +27,7 @@ A photographed receipt, a wallet or banking-app screenshot, a statement exported
 
 **7. An unreadable field goes to the owner, not to a fabricated value.** Where the merchant, the amount, or the tender cannot be read, the entry takes `0.00` or the amount that is known and carries no status marker, since a marker records a debt between people and an unread field is not one; its header carries the scan name as a bare note so the pair can be found again, and then the run asks.
 
-**8. Two readings are reported, not chosen.** A character that could be read two ways, and whose reading would change an amount, a date, or a payee, is quoted both ways in the report; a value the print strikes over another is settled by the row that must agree with it, and the report names the overprint.
+**8. Two readings are reported, not chosen.** A character that could be read two ways, and whose reading would change an amount, a date, or a payee, is quoted both ways in the report. A line the printer emphasises doubles every stroke, so what looks printed twice is one name read once, and a digit that still shows two shapes is settled by the row that must agree with it.
 
 **9. Nothing is dropped silently.** Every attachment either produces an entry or is named in the report as unprocessed.
 

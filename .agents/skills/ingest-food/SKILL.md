@@ -29,7 +29,7 @@ A restaurant, cafe, canteen, takeaway, bakery, supermarket or app order can prin
 
 **8. Write a count with `×`.** Write a count as `×` and a digit (`火腿 ×2`). For how a tag value holds a `"` or a comma, see the quote rule in `../ingest-tags/SKILL.md`.
 
-**9. No read, no name.** A line you cannot read is `food_or_drink: (unknown)`, one per line on the print, and never put a made up name in place of the print. A token inside an otherwise readable line that will not resolve is left out of that name and reported, never guessed. A faint print is settled by the chain's own menu name only when every character that does read matches it, and the report says the name came from the menu rather than from the paper.
+**9. No read, no name.** A line you cannot read is `food_or_drink: (unknown)`, one per line on the print, and never put a made up name in place of the print. A token inside an otherwise readable line that will not resolve is left out of that name and reported, never guessed. A faint print is settled by the chain's own menu name only when every character that does read matches it, and the report says the name came from the menu rather than from the paper. A mark the print really carries, such as the underscore in `好_抵!!晚市1人套餐`, is part of the name and never a placeholder to fill.
 
 **10. A voucher is a negative expense.** A coupon, cash card or points line on the print has its own negative `expenses:food and drinks:dining` posting. Its tag has the label from the print word for word. A discount the print names only by its rate takes its own negative posting too, with `discount: <rate>` (`5%`). The rest goes to who paid the bill (rule 12).
 
