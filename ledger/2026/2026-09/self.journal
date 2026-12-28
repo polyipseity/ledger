@@ -4,6 +4,50 @@ include ../../../preludes/self.journal
     expenses:services:AI:Cline                                           5.30 USD  ; discount: First Month 50% Discount (50% off)
     liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093       -5.30 USD
 
+2026-09-13 (000-0242, 8A) TamJai SamGor  ; activity: eating, duration: PT41M7S, eating: afternoon tea, time: 16:03:10, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         33.00 HKD  ; food_or_drink: F. 三哥港式常餐
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 沙嗲滑牛肉麵
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 炒蛋
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱阿華田 + 走攪棍
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -33.00 HKD
+
+2026-09-14 (14/140563) 9da2b39f-64b4-4721-a033-b50e84a4a76d  ; activity: eating, duration: PT50M38S, eating: breakfast, time: 11:09:22, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         32.00 HKD  ; food_or_drink: 番茄雞蛋拌麵
+    expenses:food and drinks:drinks                                          4.50 HKD  ; food_or_drink: 奶茶 + 多奶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -36.50 HKD
+
+2026-09-14 (5600564356) 20b484a5-3c01-42f3-875c-e95509b3de22  ; activity: eating, duration: PT1H39M10S, eating: afternoon tea, time: 15:20:50, timezone: UTC+08:00
+    expenses:food and drinks:dining                           33.00 HKD  ; food_or_drink: 芝士肉醬薯條
+    expenses:food and drinks:drinks                            0.00 HKD  ; food_or_drink: 凍蘋果綠茶
+    equity:friends:4491140b-7e34-48fe-8e3d-aca591ed6d6e      -33.00 HKD
+
+2026-09-16 (8/088869) 9da2b39f-64b4-4721-a033-b50e84a4a76d  ; activity: eating, duration: PT44M7S, eating: lunch, time: 13:45:53, timezone: UTC+08:00
+    expenses:food and drinks:dining                           34.50 HKD  ; food_or_drink: 芝士黑汁焗豬扒飯
+    expenses:food and drinks:drinks                            6.50 HKD  ; food_or_drink: 凍檸檬茶 + 少冰 + 少甜
+    equity:friends:4491140b-7e34-48fe-8e3d-aca591ed6d6e      -41.00 HKD
+
+2026-09-17 (0744) TamJai SamGor  ; activity: eating, eating: afternoon tea, time: 16:31:15, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         24.00 HKD  ; food_or_drink: T1. 三哥土匪雞翼炸醬酸菜飯餐
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 三哥土匪雞翼炸醬酸菜飯
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 罐裝無糖可樂 + 走飲管
+    expenses:food and drinks:dining                                          6.00 HKD  ; food_or_drink: 炒蛋多士
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -30.00 HKD
+
+2026-09-18 (481203, K373) American Diner  ; activity: eating, duration: PT24M26S, eating: lunch, time: 12:05:34, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         36.00 HKD  ; food_or_drink: 雞肉粟米忌廉 + 意粉
+    expenses:food and drinks:dining                                          7.00 HKD  ; food_or_drink: 餐湯
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -43.00 HKD
+
+2026-09-21 (5674F6/1889, 083, 42) McDonald's  ; activity: eating, duration: PT39M5S, eating: dinner, time: 19:50:55, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         37.00 HKD  ; food_or_drink: 無糖可樂(大) + 不要冰, food_or_drink: 薯條(大), food_or_drink: 豬柳蛋漢堡餐(大), food_or_drink: 韓式烤肉調味粉
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -37.00 HKD
+
+2026-09-22 (13/137737) 9da2b39f-64b4-4721-a033-b50e84a4a76d  ; activity: eating, duration: PT26M48S, eating: lunch, time: 13:33:12, timezone: UTC+08:00
+    expenses:food and drinks:dining                           37.00 HKD  ; food_or_drink: 香蔥油豬扒餐肉飯
+    expenses:food and drinks:dining                            5.00 HKD  ; food_or_drink: 潮式滷水蛋(1隻)
+    expenses:food and drinks:drinks                            6.50 HKD  ; food_or_drink: 凍咖啡 + 多奶
+    equity:friends:4491140b-7e34-48fe-8e3d-aca591ed6d6e      -48.50 HKD
+
 2026-09-23 (0619) TamJai SamGor  ; activity: eating, eating: afternoon tea, time: 14:34:24, timezone: UTC+08:00
     expenses:food and drinks:dining                                         24.00 HKD  ; food_or_drink: T1. 三哥土匪雞翼炸醬酸菜飯餐
     expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 三哥土匪雞翼炸醬酸菜飯
