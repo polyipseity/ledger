@@ -1,5 +1,9 @@
 include ../../../preludes/self.journal
 
+2026-08-30 (58E0CA/319, 987, 47) McDonald's  ; activity: eating, duration: PT35M51S, eating: breakfast, time: 10:54:09, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         37.00 HKD  ; food_or_drink: 即磨黑咖啡 (細), food_or_drink: 豬柳蛋漢堡早餐+薯餅
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -37.00 HKD
+
 2026-08-31 ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: UTC+08:00
     expenses:depreciation
     assets:accumulated depreciation      -77.29 HKD  ; item: Apple iPad 10th 10.9″ WiFi 256GB(MPQA3ZP/A)Yellow
