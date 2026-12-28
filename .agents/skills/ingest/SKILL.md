@@ -127,7 +127,7 @@ A row with no match stays in the table and says why. That can mean no record cou
 
 Quote a removal as `../ingest-remove/SKILL.md` says. The report lets the owner put the record back.
 
-Every open point is a bullet under the table. The bullet names the page row it holds. Nothing is put off without a bullet.
+Every open point is closed before the run ends. One that needs the owner's decision is asked with the question tool, and the answer is written in that same run; one that needs no decision is stated as the fact it is and closes there. The run never ends holding a point it has not asked, and a row that still cannot be settled names the page row it holds and says why no answer could close it.
 
 After the table and its open points, ask once whether anyone shared a consumption row over `50.00 HKD` (or its HKD equal). This question is independent of `../ingest-payer/SKILL.md`'s payer check: list each candidate by date, payee, and amount, ask who shared it, and resolve a recipient name through `./payee_mappings.yml` or [secrets/mappings.yml](../../../secrets/mappings.yml). A confirmed shared bill follows `../ingest-lending/SKILL.md`.
 
