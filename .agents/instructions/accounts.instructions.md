@@ -17,7 +17,7 @@ Assets are what you own or are owed.
 - **assets:accumulated depreciation**: Contra-asset tracking depreciation of owned objects. Net of this account against objects gives book value.
 - **assets:accrued revenues**: Income earned but not yet received (education scholarships, insurance payouts, tutoring fees awaiting collection)
 - **assets:banks**: Bank accounts with UUIDs identifying specific institutions and account types (e.g., `assets:banks:<bank-uuid>:HKD savings`)
-- **assets:cash**: Physical cash holdings in wallet or at home
+- **assets:cash**: Physical cash holdings in wallet or at home. One account holds every currency it is spent in, because the commodity belongs to the posting rather than to the account, so Hong Kong dollars and a trip's dollars share it rather than each getting an account
 - **assets:deferred expenses**: Prepaid expenses (education tuition, accommodations, insurance premiums, cloud service subscriptions)
 - **assets:deferred assets:objects**: Objects purchased but not yet put into use or activated
 - **assets:digital**: Digital payment accounts including:
@@ -70,6 +70,7 @@ Liabilities are what you owe.
 
 Expenses are money spent.
 
+- **expenses:consumption**: General purchases that are used up rather than owned — toiletries, cleaning and laundry goods, and the small household items a shop prints on its own line
 - **expenses:depreciation**: Periodic depreciation entries for owned assets (the opposite side of `assets:accumulated depreciation`)
 - **expenses:education**: Education-related spending:
   - Books (textbooks, reference books)
@@ -80,6 +81,7 @@ Expenses are money spent.
   - Payment processing fees (currency conversion, payment system fees)
   - Government fees (application, registration)
   - Transit system fees (fare cards, special charges)
+  - Sales tax (a page printing a tax line of its own, such as a `CA TAX` line on a bill from the United States)
 - **expenses:food and drinks**: Food and beverage spending:
   - Dining (restaurant meals, takeout)
   - Drinks (beverages at establishments)
@@ -92,6 +94,7 @@ Expenses are money spent.
 - **expenses:healthcare**: Medical spending:
   - Medication (prescription, over-the-counter)
   - Medical services (doctor visits, treatments)
+- **expenses:incidental**: Odd items that accompany a purchase rather than being one — a carrier bag and the fee the page prints for it, a cash rounding the till prints, and a small charge that fits no other account
 - **expenses:insurances**: Insurance spending:
   - Health insurance premiums
   - Life insurance premiums

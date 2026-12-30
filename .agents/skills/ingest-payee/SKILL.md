@@ -35,7 +35,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 **11. The table stays sorted and deduplicated, and a new id mapping is the owner's to confirm.** The aliases ascend by alias, so a new one is inserted at its sorted place rather than appended or grouped under its source; rule 4 forbids an identity alias, rule 2 governs a new one, and an `id_mappings.yml` entry is written only once the owner confirms its order and shape.
 
-**12. The payee is written exactly as declared.** A branch name, region, or terminal code on the printed name is ignored before the lookup per rule 1, never appended to the payee or made a second declaration, and a name the declaration already carries is not stripped of it.
+**12. The payee is written exactly as declared.** A branch name, region, or terminal code on the printed name is ignored before the lookup per rule 1, never appended to the payee or made a second declaration, and a name the declaration already carries is not stripped of it. A name that merely reads close to a declared payee is a different merchant, so `Itamomo` and `Itamama` are two restaurants and neither takes the other's alias: a printed spelling reaches its own declaration or stops at rule 2.
 
 ## Procedure
 

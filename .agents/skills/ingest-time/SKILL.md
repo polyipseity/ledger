@@ -27,7 +27,7 @@ Every claim that carries, lacks, or updates a time, settled before its block is 
 
 **7. Calculate duration with zero-padded seconds.** For calculation only, treat an omitted seconds field on either end as `00`, subtract start from end, and write `duration:` in ISO-8601 with zero-valued units omitted (`PT25M`, `PT25M10S`, `PT1H`); `../ingest-food/SKILL.md` keeps its under-`PT2M` omission.
 
-**8. Use the source zone.** `timezone:` follows the zone the source prints under `../ingest-tags/SKILL.md`; a filename clock adds no zone of its own and inherits the source's zone.
+**8. Use the source zone.** `timezone:` follows the zone the source prints under `../ingest-tags/SKILL.md`; a filename clock adds no zone of its own and inherits the source's zone. A source from another country keeps its own wall clock and its own zone, so an 8:40 PM purchase in California reads `time: 20:40, timezone: UTC-07:00` and is never shifted into the owner's home zone or into UTC, because converting a printed local time invents a time rule 10 forbids.
 
 **9. Only the event clock counts.** A document generation stamp, an export or download run time, an email arrival time, and an unrelated receipt footer code are not the event time; `../ingest-platform/SKILL.md` and `../ingest-import/SKILL.md` keep that boundary.
 
