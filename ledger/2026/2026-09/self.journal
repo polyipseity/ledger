@@ -2,7 +2,7 @@ include ../../../preludes/self.journal
 
 2026-09-01 (2884-8062, RXCUWZLC-0001) Cline  ; activity: service, timezone: UTC+08:00
     expenses:services:AI:Cline                                           5.30 USD  ; discount: First Month 50% Discount (50% off)
-    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093       -5.30 USD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6       -5.30 USD
 
 2026-09-02 (5800662608) 20b484a5-3c01-42f3-875c-e95509b3de22  ; activity: eating, duration: PT43M58S, eating: breakfast, time: 11:16:02, timezone: UTC+08:00
     expenses:food and drinks:dining                                         32.50 HKD  ; food_or_drink: 焗鮮茄雞扒飯

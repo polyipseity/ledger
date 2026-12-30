@@ -2,7 +2,7 @@ include ../../../preludes/self.journal
 
 2026-12-01 (2371-6159, RXCUWZLC-0004) Cline  ; activity: service, timezone: UTC+08:00
     expenses:services:AI:Cline                                          10.60 USD
-    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093      -10.60 USD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -10.60 USD
 
 2026-12-04 (117-081-000533, K1533) KFC  ; activity: eating, duration: PT1H5M16S, eating: afternoon tea, time: 14:54:44, timezone: UTC+08:00
     expenses:food and drinks:dining                                     33.00 HKD  ; food_or_drink: R1 雞扒蘑菇汁桶飯餐, food_or_drink: 百事可樂無糖(中) + 少冰, food_or_drink: 雞扒蘑菇汁桶飯
@@ -112,7 +112,7 @@ include ../../../preludes/self.journal
     expenses:food and drinks:drinks                                    -12.00 HKD  ; others' share
     equity:friends:02f358e9-368a-40e8-875f-12a660a27abe                 68.00 HKD
     equity:friends:b0e8b52f-54f1-488b-80a6-c9a974b1d4cb                 56.00 HKD
-    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093     -176.00 HKD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6     -176.00 HKD
 
 2026-12-23 (S01202612230160?027, 96, 6 A) 川味美食  ; activity: eating, duration: PT41M17S, eating: lunch, time: 14:58:43, timezone: UTC+08:00
     expenses:food and drinks:dining                                         31.00 HKD  ; food_or_drink: 7力又 + 中辣

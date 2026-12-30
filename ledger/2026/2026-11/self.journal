@@ -2,7 +2,7 @@ include ../../../preludes/self.journal
 
 2026-11-01 (2436-8499, RXCUWZLC-0003) Cline  ; activity: service, timezone: UTC+08:00
     expenses:services:AI:Cline                                          10.60 USD
-    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093      -10.60 USD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -10.60 USD
 
 2026-11-01 (117-083-000686, K3686) KFC  ; activity: eating, duration: PT1H12M12S, eating: lunch, time: 14:17:48, timezone: UTC+08:00
     expenses:food and drinks:dining                                         39.50 HKD  ; food_or_drink: R3 韓辣三連芝雞扒桶飯餐, food_or_drink: 百事可樂無糖(中)(正常冰), food_or_drink: 經典蘑菇汁, food_or_drink: 韓辣三連芝雞扒桶飯

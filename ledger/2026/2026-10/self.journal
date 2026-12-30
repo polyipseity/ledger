@@ -2,7 +2,7 @@ include ../../../preludes/self.journal
 
 2026-10-01 (2582-7563, RXCUWZLC-0002) Cline  ; activity: service, timezone: UTC+08:00
     expenses:services:AI:Cline                                          10.60 USD
-    liabilities:credit cards:cd33f171-413c-4abb-9c24-3755f4aa4093      -10.60 USD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -10.60 USD
 
 2026-10-01 (000-0176, 4A) TamJai SamGor  ; activity: eating, duration: PT39M13S, eating: afternoon tea, time: 14:48:19, timezone: UTC+08:00
     expenses:food and drinks:dining                                         33.00 HKD  ; food_or_drink: F. 三哥港式常餐
