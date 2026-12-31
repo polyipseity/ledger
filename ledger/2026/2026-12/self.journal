@@ -78,7 +78,7 @@ include ../../../preludes/self.journal
     expenses:food and drinks:dining                           60.00 HKD  ; food_or_drink: 職業球迷推介1人餐(魚片雞肉竹笙素牛醬三酸湯米線)
     expenses:food and drinks:dining                            0.00 HKD  ; food_or_drink: 竹笙素牛醬, food_or_drink: 蒟蒻麵底, food_or_drink: 雞肉, food_or_drink: 魚片, food_or_drink: 魚片竹笙素牛醬雞肉米線 + 番茄湯 + 小辣
     expenses:food and drinks:drinks                            0.00 HKD  ; food_or_drink: 凍檸檬茶 + 少冰 + 少甜
-    expenses:food and drinks:dining                            9.00 HKD  ; food_or_drink: 葱川醋香雲耳
+    expenses:food and drinks:dining                            9.00 HKD  ; food_or_drink: 意川醋香雲耳
     expenses:food and drinks:dining                          -29.40 HKD  ; food_or_drink: 【VIP優惠】惠顧滿$80享晚市八折優惠（每日限用一次）
     expenses:food and drinks:dining                            0.40 HKD  ; food_or_drink: rounding
     expenses:food and drinks:dining                          -59.00 HKD  ; others' share
