@@ -49,6 +49,14 @@
     terminal_id: "\\d+"
     transaction_id: "[0-9A-Z]{20,}"
 
+# Adidas: the Slip number is the receipt id and the Trans number the terminal transaction, in that order; the Staff name and the shop name are not identifiers.
+"Adidas":
+  orders:
+    - [slip_no, trans_no]
+  regex:
+    slip_no: "\\d{3}HK\\d{13}"
+    trans_no: "\\d{6}"
+
 "Aeon":
   orders:
     - [receipt_id, receipt_ref, shop_id]
