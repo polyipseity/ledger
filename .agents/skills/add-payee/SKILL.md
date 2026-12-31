@@ -23,7 +23,7 @@ This skill adds one `payee` declaration to a prelude file. What a journal's paye
 
 **4. Add one line; ordering that is already broken is not this change's.** The insertion goes into its sorted position, `../../instructions/editing-guidelines.instructions.md` owns the ordering convention, and no neighbour is re-sorted to meet it. An inversion you notice is reported rather than repaired inside an unrelated edit, because restoring existing order is a change of its own. Nothing is reflowed, and no existing line is deleted or renamed as part of adding one.
 
-**5. One line per canonical name.** A second spelling of one merchant passes the check and splits every report that groups by payee; a printed variant reaches the declared name through an alias row in `../ingest/payee_mappings.yml`, never through a second declaration. A branch name, region, or terminal code is ignored before the lookup and enters neither an alias row nor the canonical name. The canonical name carries ordinary capitalization, so a brand that styles itself in lowercase is declared with a capital (`payee Itamama`, not the logo's `itamama`), while a name that really is lowercase keeps its own form; that exception is rare enough that each claim for it is stated.
+**5. One line per canonical name.** A second spelling of one merchant passes the check and splits every report that groups by payee; a printed variant reaches the declared name through an alias row in `../ingest/payee_mappings.yml`, never through a second declaration. A branch name, region, or terminal code is ignored before the lookup and enters neither an alias row nor the canonical name. A brand is declared with ordinary capitalization whatever case its logo or print uses: `payee Adidas`, never the logo's `adidas`, and `payee Itamama`, never `itamama`. A lowercase declaration is only for a name whose ordinary spelling is lowercase, and the owner confirms it before it is written; a lowercase logo or an all-lowercase print is never evidence for that form.
 
 **6. A confidential name is declared as its UUID.** The name never enters a prelude: the pair stays in [secrets/mappings.yml](../../../secrets/mappings.yml), the `payee` line carries the UUID alone, and the owner sets the pair through the daemon as `../../instructions/security.instructions.md` sets out. A person's own accounts start under `friends`, which `../../instructions/accounts.instructions.md` makes the default, and the report states it so the owner can reclassify at the end.
 
@@ -31,7 +31,7 @@ This skill adds one `payee` declaration to a prelude file. What a journal's paye
 
 **1.** Read the block and find the name's neighbours: `rg -n '^payee ' preludes/self.journal`, or the alternatives prelude when the entry lands there.
 
-**2.** Insert `payee <name>` between them, touching no other line; `## Worked example` shows the same insertion for a simple name.
+**2.** Insert `payee <name>` between them, touching no other line; `## Worked example` shows the same insertion for a simple name. Capitalize a brand name before inserting it, per rule 5.
 
 **3.** Run `bun run check:journal`: a compound over the whole ledger that takes no file argument, and the only automated check a prelude edit gets — it fails on a payee no prelude declares, though not on one merely out of order. The formatter covers the monthly journals alone, so it cannot rewrite a prelude and is not run for one.
 

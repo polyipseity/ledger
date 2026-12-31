@@ -545,14 +545,14 @@ TOTAL         151.00
 The printed merchant resolves to the declared `barbershop`; the two legible lines keep their printed names, and the third keeps its printed amount alone because its name is not on the page in a form anyone can read:
 
 ```hledger
-2025-03-17 barbershop  ; scan 0000.pdf, activity: service, time: 15:42, timezone: UTC+08:00
+2025-03-17 barbershop  ; activity: service, time: 15:42, timezone: UTC+08:00
     expenses:services       92.50 HKD  ; item: haircut
     expenses:services       41.50 HKD  ; item: wash
     expenses:services       17.00 HKD
     assets:cash           -151.00 HKD
 ```
 
-Notes: what was left out is the third line's name, which is neither guessed nor dropped — its printed amount still posts, the entry carries no status marker because an unread field is not a debt to a person, the run asks the owner for the name, and the header's bare `scan 0000.pdf` note is how the pair find each other again.
+Notes: what was left out is the third line's name, which is neither guessed nor dropped — its printed amount still posts, the entry carries no status marker because an unread field is not a debt to a person, the run asks the owner for the name, and the scan is named in the workspace note and the report so the pair find each other again.
 
 ## 14. Tags: the order the formatter keeps
 

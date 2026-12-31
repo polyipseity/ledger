@@ -15,7 +15,7 @@ Every transaction written into `ledger/**`, whatever the source — a receipt, a
 
 **1. A key lives in a comment, on the line it describes.** The header's comment opens two spaces after the payee with `;`, a posting's two spaces after its amount, and several keys on one line are separated by a comma followed by a space. A part with no colon is a bare note: it holds no key and needs no declaration.
 
-**2. Write the keys already sorted.** The formatter sorts each unbroken run of neighbouring keys alphabetically by key name and leaves a bare note where it stood, so no key is automatically last — `via` follows `timezone` — and a note, a scan name or an identifier lifted from the source, goes first: `activity: eating, duration: PT20M, time: 12:30, timezone: UTC+08:00`.
+**2. Write the keys already sorted.** The formatter sorts each unbroken run of neighbouring keys alphabetically by key name and leaves a bare note where it stood, so no key is automatically last — `via` follows `timezone` — and a bare note or an identifier lifted from the source goes first: `activity: eating, duration: PT20M, time: 12:30, timezone: UTC+08:00`. A comment describes the event, so a source file name, a scan name, or a workspace path never becomes a note.
 
 **3. `timezone:` records the zone the source printed its moment in.** A home-zone source carries the home offset, and a document from a trip keeps the one it printed instead: a printed time is never shifted into another zone.
 
