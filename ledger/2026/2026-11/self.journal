@@ -9,7 +9,7 @@ include ../../../preludes/self.journal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -39.50 HKD
 
 2026-11-02 (41301196, 17) Cafe 100%  ; activity: eating, duration: PT29M6S, eating: breakfast, time: 10:15:54, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 不加配, food_or_drink: 即食麵, food_or_drink: 蒜香牛油多士, food_or_drink: （一）五香肉丁湯即食麵
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 五香肉丁湯即食麵, food_or_drink: 即食麵, food_or_drink: 蒜香牛油多士
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
@@ -18,7 +18,7 @@ include ../../../preludes/self.journal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -35.50 HKD
 
 2026-11-03 (41301566, 61) Cafe 100%  ; activity: eating, duration: PT26M30S, eating: breakfast, time: 10:43:30, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 不加配, food_or_drink: 即食麵, food_or_drink: 蒜香牛油多士, food_or_drink: （二）雪菜肉絲湯即食麵
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 即食麵, food_or_drink: 蒜香牛油多士, food_or_drink: 雪菜肉絲湯即食麵
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
@@ -27,12 +27,12 @@ include ../../../preludes/self.journal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -35.00 HKD
 
 2026-11-05 (41302248, 62) Cafe 100%  ; activity: eating, duration: PT21M14S, eating: breakfast, time: 10:38:46, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: （四）雪菜肉絲湯即食麵
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 雪菜肉絲湯即食麵
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
 2026-11-06 (41302585, 83) Cafe 100%  ; activity: eating, duration: PT33M16S, eating: breakfast, time: 09:56:44, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 不加配, food_or_drink: 即食麵, food_or_drink: 蒜香牛油多士, food_or_drink: （五）厚切餐肉粒湯即食麵
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 即食麵, food_or_drink: 厚切餐肉粒湯即食麵, food_or_drink: 蒜香牛油多士
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
@@ -49,7 +49,7 @@ include ../../../preludes/self.journal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -33.00 HKD
 
 2026-11-09 (41303597, 18) Cafe 100%  ; activity: eating, duration: PT37M37S, eating: breakfast, time: 10:22:23, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: （一）五香肉丁湯即食麵
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 五香肉丁湯即食麵
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
@@ -108,7 +108,7 @@ include ../../../preludes/self.journal
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -39.00 HKD
 
 2026-11-18 (41306750, 19) Cafe 100%  ; activity: eating, duration: PT23M27S, eating: breakfast, time: 11:26:33, timezone: UTC+08:00
-    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 不加配, food_or_drink: 即食麵, food_or_drink: （三）腸仔火腿絲湯即食麵
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 即食麵, food_or_drink: 腸仔火腿絲湯即食麵
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
