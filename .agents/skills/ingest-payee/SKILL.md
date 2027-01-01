@@ -13,7 +13,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 ## Rules
 
-**1. The table decides, and there is one table.** `../ingest/payee_mappings.yml` holds one alias per printed spelling, several of them resolving to a payee other aliases share, and every target is declared in `preludes/*.journal`. Before the lookup, a branch name, region, or terminal code on the printed name is ignored: the remaining name is what resolves, and no branch name, region, or terminal code appears as an alias in `payee_mappings.yml`. A printed name resolves through it, and an alias does not survive into a journal: `麥當勞`, `大家樂`, and `759阿信屋` appear in no header, because an alias is a lookup key rather than a payee.
+**1. The table decides, and there is one table.** `../ingest/payee_mappings.yml` holds one alias per printed spelling, several of them resolving to a payee other aliases share, and every target is declared in `preludes/*.journal`. Before the lookup, a branch name, region, terminal code, or licence number on the printed name is ignored: the remaining name is what resolves, and no branch name, region, terminal code, or licence number appears as an alias in `payee_mappings.yml`. A printed name resolves through it, and an alias does not survive into a journal: `麥當勞`, `大家樂`, and `759阿信屋` appear in no header, because an alias is a lookup key rather than a payee.
 
 **2. An unmatched name stops that entry until the owner names its target.** A guess writes nothing: once the owner confirms a target, the alias joins `payee_mappings.yml` in the same change when that target is already declared, and goes through `../add-payee/SKILL.md` when it is not. A logo the page prints illegibly states no name to match, so there the identifier shape decides instead (rule 7): the `9da2b39f` entry is one receipt number alone, and `9/098481` names that payee as surely as an alias would. `../ingest-octopus/SKILL.md` defers to this rule.
 
@@ -35,7 +35,7 @@ A source prints a merchant, a person, an institution, or a transfer label that n
 
 **11. The table stays sorted and deduplicated, and a new id mapping is the owner's to confirm.** The aliases ascend by alias, so a new one is inserted at its sorted place rather than appended or grouped under its source; rule 4 forbids an identity alias, rule 2 governs a new one, and an `id_mappings.yml` entry is written only once the owner confirms its order and shape.
 
-**12. The payee is written exactly as declared.** A branch name, region, or terminal code on the printed name is ignored before the lookup per rule 1, never appended to the payee or made a second declaration, and a name the declaration already carries is not stripped of it. A name that merely reads close to a declared payee is a different merchant, so `Itamomo` and `Itamama` are two restaurants and neither takes the other's alias: a printed spelling reaches its own declaration or stops at rule 2.
+**12. The payee is written exactly as declared.** A branch name, region, terminal code, or licence number on the printed name is ignored before the lookup per rule 1, never appended to the payee or made a second declaration, and a name the declaration already carries is not stripped of it. A name that merely reads close to a declared payee is a different merchant, so `Itamomo` and `Itamama` are two restaurants and neither takes the other's alias: a printed spelling reaches its own declaration or stops at rule 2.
 
 ## Procedure
 

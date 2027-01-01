@@ -19,7 +19,7 @@ A source that exchanges one commodity for another: a bank or card foreign-exchan
 
 **3. Each commodity balances across the entry, and the pair account keeps a balance.** The two legs sit in different commodities, so they never offset each other: what must cancel is each commodity across the whole transaction, and `bun run check:journal` is the gate that proves it. No `= 0.00` assertion goes on a conversion posting, because the pair subaccount accumulates — `2026-01` opens with 502.16 USD on `equity:conversions:HKD-USD:USD`, and `2025-07-09`'s `HKD-KRW` conversion pairs 85.01 HKD with 14 500.00 KRW.
 
-**4. `rate:` is copied, not computed.** Write the rate the source prints on the conversion posting it prices; never divide two rounded amounts into a rate the source never gave, and never rescale one — the `HKD-USD` entries carry HKD per USD while the `_PT/E-_PT/F` entry carries `_PT/F` per `_PT/E`, each as its source printed it.
+**4. `rate:` is exact from the printed amounts, and its direction is fixed.** Compute the rate from the two printed amounts to a reasonable number of decimals; the printed rate is the rounded check it must round to, not a value to copy when it disagrees. The rate on a leg converts that leg's commodity into the other, so the leg's amount times the rate equals the other side — never the inverse; a `HKD-USD` entry carries HKD per USD on the USD leg (`128.00 USD × 7.8296875 = 1 002.20 HKD` for a printed `Rate 7.83`), and the `_PT/E-_PT/F` entry carries `_PT/F` per `_PT/E`.
 
 **5. A conversion is not an expense.** Nothing about the exchange itself lands in `expenses:*`; the postings beside the pair are the account that gave up one commodity and the one that took the other.
 
