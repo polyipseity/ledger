@@ -158,6 +158,20 @@ include ../../../preludes/self.journal
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶 + 加煉奶
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
 
+2026-12-29 (41320354, 61) Cafe 100%  ; activity: eating, duration: PT35M44S, eating: breakfast, time: 09:15:00, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 即食麵, food_or_drink: 榨菜肉絲湯即食麵, food_or_drink: 蒜香牛油多士
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
+
+2026-12-29 (117-081-000144, K1144) KFC  ; activity: eating, duration: PT40M5S, eating: dinner, time: 19:19:55, timezone: UTC+08:00
+    expenses:food and drinks:dining                                     33.00 HKD  ; food_or_drink: R1 雞扒蘑菇汁桶飯餐, food_or_drink: 百事可樂無糖(中)(少冰), food_or_drink: 雞扒蘑菇汁桶飯(不用加配芝士)
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -33.00 HKD
+
+2026-12-30 (41320733, 12) Cafe 100%  ; activity: eating, duration: PT27M11S, eating: breakfast, time: 10:53:41, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         29.00 HKD  ; food_or_drink: 即食麵, food_or_drink: 腸仔火腿絲湯即食麵, food_or_drink: 蒜香牛油多士
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -29.00 HKD
+
 2026-12-31 ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: UTC+08:00
     expenses:depreciation
     assets:accumulated depreciation      -77.29 HKD  ; item: Apple iPad 10th 10.9″ WiFi 256GB(MPQA3ZP/A)Yellow

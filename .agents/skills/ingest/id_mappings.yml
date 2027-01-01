@@ -72,6 +72,13 @@
     kiosk_code: "K\\d{3,4}"
     receipt_id: "\\d{6}"
 
+# Birdy Exchange: the invoice number INV1080772 is the receipt id; the licence number in the heading is not an identifier.
+"Birdy Exchange":
+  orders:
+    - [invoice_id]
+  regex:
+    invoice_id: "INV\\d{7}"
+
 # The 上菜紙 family prints no tender block and sometimes no logo either, so the
 # eight-digit number and the 檯號 decide, and every slip settled on the Octopus
 # card, as the fuller prints' own Octopus lines show.

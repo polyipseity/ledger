@@ -150,6 +150,12 @@ include ../../../preludes/self.journal
     expenses:food and drinks:dining                                   -3.00 HKD  ; food_or_drink: [積分兌換] $3早餐現金券
     assets:digital:Octopus:abb12fe5-9fea-4bc4-b062-5a393eea2be2      -33.00 HKD
 
+2026-06-12 (INV1080772) Birdy Exchange  ; activity: transfer, time: 13:45:51, timezone: UTC+08:00
+    assets:cash                                                     128.00 USD
+    equity:conversions:HKD-USD:HKD                                1 002.20 HKD
+    equity:conversions:HKD-USD:USD                                 -128.00 USD  ; rate: 7.8296875
+    equity:kins:families:3833b42e-dad3-425c-b254-904be68993e4    -1 002.20 HKD
+
 2026-06-13 (000-0197, 1C) TamJai SamGor  ; activity: eating, duration: PT39M35S, eating: afternoon tea, time: 17:25:28, timezone: UTC+08:00
     expenses:food and drinks:dining                                   33.00 HKD  ; food_or_drink: F. 三哥港式常餐
     expenses:food and drinks:dining                                    0.00 HKD  ; food_or_drink: 沙嗲滑牛肉麵
@@ -174,6 +180,14 @@ include ../../../preludes/self.journal
     expenses:food and drinks:dining                                    0.00 HKD  ; food_or_drink: 阿華田
     assets:digital:Octopus:abb12fe5-9fea-4bc4-b062-5a393eea2be2      -29.00 HKD
 
+2026-06-16 (000-0036, 3A) TamJai SamGor  ; activity: eating, duration: PT55M45S, eating: breakfast, time: 09:50:13, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         36.00 HKD  ; food_or_drink: A4. 三哥醒晨早餐
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: A4醒晨早餐, food_or_drink: 炒蛋(大), food_or_drink: 烘底牛油多士(走牛油)
+    expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 家鄉泡米通粉
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶 + 走攪棍
+    expenses:food and drinks:dining                                         -3.00 HKD  ; food_or_drink: [積分兌換] $3早餐現金券
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -33.00 HKD
+
 2026-06-16 (000-0155, 4A) TamJai SamGor  ; activity: eating, duration: PT1H31M48S, eating: afternoon tea, time: 14:22:55, timezone: UTC+08:00
     expenses:food and drinks:dining                                         33.00 HKD  ; food_or_drink: F. 三哥港式常餐
     expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 番茄湯雞肉通粉
@@ -187,6 +201,10 @@ include ../../../preludes/self.journal
     expenses:food and drinks:dining                                          0.00 HKD  ; food_or_drink: 豉油王炒麵(細)
     expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 熱咖啡 + 多奶 + 走攪棍
     assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -33.00 HKD
+
+2026-06-17 (57C0) self  ; QDM CASH DEP (17JUN26), activity: transfer, time: 11:11, timezone: UTC+08:00
+    assets:banks:eb3a5344-9cdb-471f-a489-ea8981329cd6:HKD savings     2 000.00 HKD
+    equity:kins:families:3833b42e-dad3-425c-b254-904be68993e4        -2 000.00 HKD
 
 2026-06-17 (000-973451, 33) Saizeriya  ; activity: eating, duration: PT1H0M29S, eating: dinner, time: 19:18:38, timezone: UTC+08:00
     expenses:food and drinks:dining                                 42.00 HKD  ; food_or_drink: 蘑菇忌廉湯
