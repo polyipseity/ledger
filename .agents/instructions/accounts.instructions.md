@@ -18,7 +18,7 @@ Assets are what you own or are owed.
 - **assets:accrued revenues**: Income earned but not yet received (education scholarships, insurance payouts, tutoring fees awaiting collection)
 - **assets:banks**: Bank accounts with UUIDs identifying specific institutions and account types (e.g., `assets:banks:<bank-uuid>:HKD savings`)
 - **assets:cash**: Physical cash holdings in wallet or at home. One account holds every currency it is spent in, because the commodity belongs to the posting rather than to the account, so Hong Kong dollars and a trip's dollars share it rather than each getting an account
-- **assets:deferred expenses**: Prepaid expenses (education tuition, accommodations, insurance premiums, cloud service subscriptions)
+- **assets:deferred expenses**: Prepaid expenses whose service period extends beyond one month (education tuition, accommodations, insurance premiums). A service whose term is one month or less, such as a monthly Apple iCloud subscription, is expensed at charge instead, with no deferred asset and no later recognition entry.
 - **assets:deferred assets:objects**: Objects purchased but not yet put into use or activated
 - **assets:digital**: Digital payment accounts including:
   - Octopus (the wallet inside the Octopus app; separate from the physical card)

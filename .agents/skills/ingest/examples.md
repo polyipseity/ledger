@@ -164,7 +164,7 @@ These four transactions demonstrate the validated food transaction patterns: zer
 
 Notes: Receipt shows order time 21:45:48 → checkout ~22:21:33 = 35 minutes 45 seconds. Duration recorded in header between `activity:` and `eating:` tags.
 
-Notes: For a receipt that prints an earlier order/start time and a later checkout time, use the earlier time for transaction `time:` and compute `duration:` from the earlier to later timestamp. The document is first truth and the filename is the missing-time fallback under `../ingest-time/SKILL.md`. A card charge carries no status marker: consumption is not a debt to a person, and `../../instructions/transaction-format.instructions.md` reserves the marker for one.
+Notes: For a receipt that prints an earlier order/start time and a later checkout time, use the earlier time for transaction `time:` and compute `duration:` from the earlier to later timestamp. The document is first truth and the filename is the missing-time fallback under `../ingest-time/SKILL.md`. A card charge carries no status marker: consumption is neither a debt to a person nor a future-dated entry still pending, and `../../instructions/transaction-format.instructions.md` reserves the marker for those.
 
 #### B. TamJai SamGor with Zero-Priced Modifiers and Duration (2026-04-16)
 
@@ -552,7 +552,7 @@ The printed merchant resolves to the declared `barbershop`; the two legible line
     assets:cash           -151.00 HKD
 ```
 
-Notes: what was left out is the third line's name, which is neither guessed nor dropped — its printed amount still posts, the entry carries no status marker because an unread field is not a debt to a person, the run asks the owner for the name, and the scan is named in the workspace note and the report so the pair find each other again.
+Notes: what was left out is the third line's name, which is neither guessed nor dropped — its printed amount still posts, the entry carries no status marker because an unread field is neither a debt to a person nor a future-dated entry still pending, the run asks the owner for the name, and the scan is named in the workspace note and the report so the pair find each other again.
 
 ## 14. Tags: the order the formatter keeps
 

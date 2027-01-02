@@ -39,6 +39,8 @@ A statement export, a bank alert, a platform report, an app history, or a month 
 
 **13. The eDDA reference is the printed transfer identifier, not the debtor token.** A provider's debtor-reference token repeats in every message it sends, so it identifies nothing: the FRN, a transfer identifier, or the subject's `Ref:` code is the reference to carry, an expected identifier the source lacks is written as one `?` per character of its width per `../ingest-payee/SKILL.md`, and the debtor token never reaches a journal or `../ingest/id_mappings.yml`. Which carried references a match may combine belongs to `../ingest-octopus/SKILL.md`.
 
+**14. A monthly subscription is expensed at charge.** A service whose term is one month or less, such as an Apple iCloud receipt email, books its charge to the expense account on the charge date; it never routes through `assets:deferred expenses` and gets no later recognition entry, while a longer prepaid term keeps the deferred shape `../../instructions/accounts.instructions.md` sets.
+
 ## Procedure
 
 **1.** Name the source, its kind, its period, and the account it concerns.
