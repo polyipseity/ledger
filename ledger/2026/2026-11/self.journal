@@ -199,6 +199,10 @@ include ../../../preludes/self.journal
     equity:kins:families:3833b42e-dad3-425c-b254-904be68993e4           30.50 HKD
     liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6      -61.00 HKD
 
+2026-11-29 (MKBB6HTK7M, 760226306891) Apple  ; activity: service, timezone: UTC+08:00
+    expenses:services:clouds:Apple                                       8.00 HKD
+    liabilities:credit cards:e84132a1-43c0-46e9-a749-52bfa73f89c6       -8.00 HKD
+
 2026-11-30 ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: UTC+08:00
     expenses:depreciation
     assets:accumulated depreciation      -77.29 HKD  ; item: Apple iPad 10th 10.9″ WiFi 256GB(MPQA3ZP/A)Yellow

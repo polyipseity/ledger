@@ -208,6 +208,7 @@ account expenses:services:AI:Cursor                                             
 account expenses:services:clouds                                                                  ; type: X
 account expenses:services:clouds:Apple                                                            ; type: X
 account expenses:services:clouds:Google                                                           ; type: X
+account expenses:services:clouds:Vercel                                                           ; type: X
 account expenses:services:internet                                                                ; type: X
 account expenses:services:photography                                                             ; type: X
 account expenses:services:storage                                                                 ; type: X
@@ -471,6 +472,7 @@ payee Taste
 payee The Commercial Press (CityU)
 payee Tokkijung Project
 payee UNY
+payee Vercel
 payee Vitasoy
 payee Wellcome
 payee Wellent

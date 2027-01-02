@@ -1,5 +1,12 @@
 include ../../../preludes/self.journal
 
+2027-01-01 (S012027010101600012, 60, 3) 川味美食  ; activity: eating, duration: PT57M22S, eating: lunch, time: 13:58:38, timezone: UTC+08:00
+    expenses:food and drinks:dining                                         57.00 HKD  ; food_or_drink: 3拉 + 少粉 + 腩 + 大 + 鳳爪 + 小辣
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 凍檸茶 + 少甜
+    expenses:food and drinks:dining                                         31.00 HKD  ; food_or_drink: 7力又 + 小辣
+    expenses:food and drinks:drinks                                          0.00 HKD  ; food_or_drink: 凍奶茶
+    assets:digital:Octopus cards:1608ef20-afcd-4cd0-9631-2c7b15437521      -88.00 HKD
+
 2027-01-31 ! depreciation  ; activity: depreciation, time: 23:59:59, timezone: UTC+08:00
     expenses:depreciation
     assets:accumulated depreciation      -77.29 HKD  ; item: Apple iPad 10th 10.9″ WiFi 256GB(MPQA3ZP/A)Yellow
